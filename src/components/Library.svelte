@@ -173,13 +173,17 @@
       box-shadow 0.32s ease;
   }
   .head.scrolled {
-    /* Strong dark glass well — cards sliding underneath should be
-       unmistakably blurred + dimmed so the search/chips row sits on
-       its own readable surface. */
-    background: rgba(0, 0, 0, 0.58);
-    backdrop-filter: blur(48px) saturate(170%);
-    -webkit-backdrop-filter: blur(48px) saturate(170%);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    /* Heavy dark glass well — cards passing under the search row are
+       pushed far into the background. Browsers cap `backdrop-filter`
+       blur in the 60–80 px range on most GPUs; we stack a saturated
+       dark fill so even where the blur clamps, the text surface
+       remains clearly separated from whatever is scrolling beneath. */
+    background: rgba(0, 0, 0, 0.72);
+    backdrop-filter: blur(80px) saturate(200%) brightness(0.7);
+    -webkit-backdrop-filter: blur(80px) saturate(200%) brightness(0.7);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+      0 8px 24px rgba(0, 0, 0, 0.45);
   }
   .library.embedded .head {
     padding: 6px 6px 4px;

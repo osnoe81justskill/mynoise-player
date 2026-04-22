@@ -214,19 +214,24 @@
       </div>
 
       <div class="slider-row">
-        <span class="slider-label">{$t("settings.glassAlpha")}</span>
+        <div class="slider-head">
+          <span class="slider-label">{$t("settings.glassAlpha")}</span>
+          <span class="slider-value">{$settings.glassAlpha.toFixed(3)}</span>
+        </div>
         <input
           type="range"
           min="0.01"
           max="0.35"
-          step="0.005"
+          step="0.002"
           bind:value={$settings.glassAlpha}
         />
-        <span class="slider-value">{$settings.glassAlpha.toFixed(2)}</span>
       </div>
 
       <div class="slider-row">
-        <span class="slider-label">{$t("settings.glassBlur")}</span>
+        <div class="slider-head">
+          <span class="slider-label">{$t("settings.glassBlur")}</span>
+          <span class="slider-value">{$settings.glassBlur}px</span>
+        </div>
         <input
           type="range"
           min="0"
@@ -234,35 +239,41 @@
           step="1"
           bind:value={$settings.glassBlur}
         />
-        <span class="slider-value">{$settings.glassBlur}px</span>
       </div>
 
       <div class="slider-row">
-        <span class="slider-label">{$t("settings.glassSaturation")}</span>
+        <div class="slider-head">
+          <span class="slider-label">{$t("settings.glassSaturation")}</span>
+          <span class="slider-value">{$settings.glassSaturation}%</span>
+        </div>
         <input
           type="range"
           min="100"
           max="220"
-          step="5"
+          step="1"
           bind:value={$settings.glassSaturation}
         />
-        <span class="slider-value">{$settings.glassSaturation}%</span>
       </div>
 
       <div class="slider-row">
-        <span class="slider-label">{$t("settings.glassBorder")}</span>
+        <div class="slider-head">
+          <span class="slider-label">{$t("settings.glassBorder")}</span>
+          <span class="slider-value">{$settings.glassBorderAlpha.toFixed(2)}</span>
+        </div>
         <input
           type="range"
           min="0"
           max="0.6"
-          step="0.02"
+          step="0.01"
           bind:value={$settings.glassBorderAlpha}
         />
-        <span class="slider-value">{$settings.glassBorderAlpha.toFixed(2)}</span>
       </div>
 
       <div class="slider-row">
-        <span class="slider-label">{$t("settings.windowRadius")}</span>
+        <div class="slider-head">
+          <span class="slider-label">{$t("settings.windowRadius")}</span>
+          <span class="slider-value">{$settings.windowRadius}px</span>
+        </div>
         <input
           type="range"
           min="0"
@@ -270,7 +281,6 @@
           step="1"
           bind:value={$settings.windowRadius}
         />
-        <span class="slider-value">{$settings.windowRadius}px</span>
       </div>
 
       <h3>{$t("settings.buttonStyle")}</h3>
@@ -465,8 +475,12 @@
     color: var(--fg-faint);
     margin: 4px 0 2px;
   }
-  /* Segmented pill. Dark translucent well so the control stays readable
-     over bright/colourful backgrounds instead of going milky-white. */
+  /* Segmented well. Follows Apple HIG concentric-corner rule —
+     outer card is --r-sm (14px) with 14px padding, so the well's
+     own corners need to read as *less* rounded than the card, not
+     as a pill. --r-xs (10px) is the correct concentric step. Inner
+     buttons step once more to --r-xxs (6px) so the highlight
+     never looks like it's about to escape the container. */
   .seg {
     display: flex;
     gap: 2px;
@@ -474,7 +488,7 @@
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
     padding: 3px;
-    border-radius: var(--r-pill);
+    border-radius: var(--r-xs);
     width: fit-content;
     flex-wrap: wrap;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
@@ -486,14 +500,16 @@
     color: rgba(255, 255, 255, 0.72);
     padding: 5px 12px;
     font-size: 11px;
-    border-radius: var(--r-pill);
+    border-radius: 6px;
     cursor: pointer;
     transition: background 0.22s ease, color 0.22s ease;
   }
   .seg button:hover {
     color: #fff;
   }
-  /* Active chip is a darker, pressed-in pill — no bright white bleed. */
+  /* Active chip — gentle pressed-in glass tile. Uses the same small
+     corner as the idle state so the selection doesn't optically
+     balloon into a pill inside a rectangle. */
   .seg button.active {
     background: rgba(255, 255, 255, 0.14);
     color: #fff;
@@ -506,15 +522,28 @@
     align-items: center;
     gap: 10px;
   }
-  /* Dense slider row: label left, slider flexes, current value right.
-     Lets the user see exactly what each Liquid Glass tuning knob is
-     doing without hunting for separate readouts. */
+  /* Stacked slider row — label + readout on one line above, the
+     range track on its own full-width line below. A single-row grid
+     like we had before meant the range shared horizontal space with
+     the label on narrow sheets, so clicking anywhere left of centre
+     landed on the track's very start and snapped the value to its
+     minimum. Full-width track fixes that and makes fine adjustment
+     possible everywhere the panel is shown. */
   .slider-row {
-    display: grid;
-    grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr) 52px;
-    align-items: center;
-    gap: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
     font-size: 11px;
+  }
+  .slider-row input[type="range"] {
+    width: 100%;
+    accent-color: #fff;
+  }
+  .slider-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
   }
   .slider-label {
     color: var(--fg-dim);

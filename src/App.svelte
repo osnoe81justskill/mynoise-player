@@ -139,8 +139,11 @@
   </Sheet>
 {/if}
 
-<!-- Settings overlay (always available). -->
-<Sheet open={overlay === "settings"} side="right" size={380} on:close={() => (overlay = null)}>
+<!-- Settings overlay (always available). 480 px wide so the slider
+     track has room to breathe — the earlier 380 px sheet caused the
+     fine-step glass controls to collapse against the label column
+     and snap to their minimum whenever the user clicked the track. -->
+<Sheet open={overlay === "settings"} side="right" size={480} on:close={() => (overlay = null)}>
   <SettingsView />
 </Sheet>
 
