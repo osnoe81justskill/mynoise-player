@@ -165,7 +165,7 @@
 <div class="panels">
   {#each PANELS as p}
     <button
-      class="tab"
+      class="tab glass-adapt"
       class:active={activePanel === p.id}
       on:click={() => dispatch("panel", p.id)}
       title={$t(p.labelKey)}
@@ -271,41 +271,34 @@
     margin-top: 10px;
     flex-wrap: wrap;
   }
+  /* Panel tabs — adaptive frost pills via .glass-adapt. Icon + label
+     auto-invert against the backdrop, so the row stays readable on
+     every scene without per-state colour. */
   .tab {
     appearance: none;
-    border: 0;
-    background: rgba(255, 255, 255, 0.04);
-    color: var(--fg-dim);
     font-size: 11px;
-    padding: 5px 10px;
-    border-radius: var(--r-pill);
+    padding: 5px 11px;
     display: inline-flex;
     align-items: center;
     gap: 5px;
     cursor: pointer;
+    opacity: 0.78;
     transition:
-      background 0.22s ease,
-      color 0.22s ease,
+      opacity 0.2s ease,
       transform 0.22s var(--spring-soft);
   }
   .tab:hover {
-    color: var(--fg);
-    background: rgba(255, 255, 255, 0.08);
+    opacity: 1;
     transform: translateY(-1px);
   }
   .tab.active {
-    background: rgba(255, 255, 255, 0.12);
-    color: #fff;
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.18),
-      0 6px 16px rgba(0, 0, 0, 0.3);
+    opacity: 1;
   }
   .tab.active::after {
     content: "";
     width: 4px;
     height: 4px;
     border-radius: 999px;
-    background: var(--accent-green);
-    box-shadow: 0 0 6px color-mix(in oklab, var(--accent-green) 60%, transparent);
+    background: #fff;
   }
 </style>

@@ -53,7 +53,9 @@
 
   let animEnabled = false;
   let animMode: AnimMode = "soft";
-  let animSpeed = 2;
+  /** Floating-point retarget dial, 0.1 .. 20. Default ×1 corresponds
+   *  to roughly one retarget per ~11 minutes — intentionally slow. */
+  let animSpeed = 1;
   /** Per-band mute. A muted band is forced to 0 and is skipped by the
       animator even while it's running. */
   let mutedBands: boolean[] = new Array(10).fill(false);
@@ -136,7 +138,7 @@
       if (m.animation) {
         animEnabled = m.animation.enabled;
         animMode = (m.animation.mode as AnimMode) ?? "soft";
-        animSpeed = Math.min(8, Math.max(1, Math.round((m.animation.speed ?? 1) * 2)));
+        animSpeed = Math.min(20, Math.max(0.1, m.animation.speed ?? 1));
         if (animEnabled) applyAnim();
       }
       if (m.tapeSpeed && m.tapeSpeed !== 1) {
@@ -342,7 +344,11 @@
         updateAnimConfig();
       },
       cycleAnimSpeed: () => {
-        animSpeed = (animSpeed % 8) + 1;
+        // Step through 0.5, 1, 2, 4, 8, 16 as coarse hotkey presets.
+        // The Animation panel exposes the full 0.1..20 range.
+        const steps = [0.5, 1, 2, 4, 8, 16];
+        const idx = steps.findIndex((v) => v >= animSpeed);
+        animSpeed = steps[(idx < 0 ? 0 : idx + 1) % steps.length];
         updateAnimConfig();
       },
       openTimer,

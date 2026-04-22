@@ -105,7 +105,7 @@
 <main class="main">
   <nav class="rail" aria-label={$t("nav.library")}>
     <button
-      class="rbtn"
+      class="rbtn glass-adapt-ghost"
       class:active={overlay === "library"}
       on:click={() => (overlay = overlay === "library" ? null : "library")}
       aria-label={$t("nav.library")}
@@ -161,6 +161,9 @@
     gap: 6px;
     z-index: 2;
   }
+  /* Rail button — bare icon that auto-inverts via glass-adapt-ghost so
+     it stays readable on any backdrop. No background fill, no hover
+     tint — identity comes from the icon itself. */
   .rbtn {
     appearance: none;
     border: 0;
@@ -168,26 +171,30 @@
     width: 36px;
     height: 36px;
     border-radius: 999px;
-    color: var(--fg-faint);
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
+    opacity: 0.78;
     transition:
-      background 0.22s ease,
-      color 0.22s ease,
+      opacity 0.2s ease,
       transform 0.35s var(--spring-soft);
   }
   .rbtn:hover {
-    color: var(--fg);
-    background: rgba(255, 255, 255, 0.06);
+    opacity: 1;
+    transform: scale(1.08);
   }
-  /* Active = quiet glass tile. No glow, no accent shadow, no "light-up".
-     The thin inner hairline does all the work. */
   .rbtn.active {
-    color: var(--fg);
-    background: rgba(255, 255, 255, 0.08);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+    opacity: 1;
+  }
+  .rbtn.active::after {
+    content: "";
+    position: absolute;
+    bottom: 2px;
+    width: 14px;
+    height: 2px;
+    border-radius: 2px;
+    background: #fff;
   }
   .spacer {
     flex: 1;

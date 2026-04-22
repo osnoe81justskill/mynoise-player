@@ -15,7 +15,9 @@ export interface AnimatorInit {
 
 export interface AnimatorConfig {
   mode: AnimMode;
-  /** 1 (slow) .. 8 (fast). Controls pick-new-target frequency. */
+  /** 0.1 (glacially slow) .. 20 (frenetic). Controls pick-new-target
+   *  frequency and per-frame smoothing. Floating-point so the numeric
+   *  input in the UI can hit any value precisely. */
   speed: number;
   /** 10 floats: lower bound profile. */
   low: number[];
@@ -66,12 +68,14 @@ export class SliderAnimator {
   }
 
   private baseIntervalMs(): number {
-    // Speed 1..8 → ~90s..11s between target changes at ×1.
-    // The curve keeps myNoise's 1.35-base exponential shape but
-    // stretches the absolute interval a further 2.5× vs v0.2 so "x1"
-    // is genuinely meditative instead of nervous.
-    const s = clamp(this.cfg.speed, 1, 8);
-    return 90000 / Math.pow(1.35, s);
+    // Speed is a floating-point dial in [0.1 .. 20].
+    // At ×1 a full target-change cycle lands around ~11 minutes
+    // (900 000 / 1.35 ≈ 666 s) — genuinely meditative, drifting so
+    // slowly the listener forgets the bars are moving at all. The
+    // exponential 1.35-base curve keeps myNoise's feel; the extra
+    // 10× absolute stretch vs v0.2.1 is what the user asked for.
+    const s = clamp(this.cfg.speed, 0.1, 20);
+    return 900000 / Math.pow(1.35, s);
   }
 
   private pickNewTargets(): void {
@@ -117,8 +121,9 @@ export class SliderAnimator {
     if (!this.running) return;
 
     // Ease toward targets with a smoothing factor dependent on speed.
-    // Halved again vs v0.2 so the glide at ×1 is genuinely slow.
-    const k = 0.004 * this.cfg.speed;
+    // Tenth-sized vs v0.2.1 — at ×1 a bar takes ~40 s to traverse its
+    // full range, which matches the 11-minute retarget cadence.
+    const k = 0.0004 * clamp(this.cfg.speed, 0.1, 20);
     const mut = this.cfg.muted ?? new Array(10).fill(false);
     for (let i = 0; i < 10; i++) {
       if (mut[i]) {

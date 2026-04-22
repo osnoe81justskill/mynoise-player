@@ -213,23 +213,93 @@
         ></div>
       </div>
 
-      <h3>{$t("settings.glassAlpha")}</h3>
-      <input
-        type="range"
-        min="0.01"
-        max="0.35"
-        step="0.005"
-        bind:value={$settings.glassAlpha}
-      />
+      <div class="slider-row">
+        <span class="slider-label">{$t("settings.glassAlpha")}</span>
+        <input
+          type="range"
+          min="0.01"
+          max="0.35"
+          step="0.005"
+          bind:value={$settings.glassAlpha}
+        />
+        <span class="slider-value">{$settings.glassAlpha.toFixed(2)}</span>
+      </div>
 
-      <h3>{$t("settings.glassBlur")}</h3>
-      <input
-        type="range"
-        min="0"
-        max="40"
-        step="1"
-        bind:value={$settings.glassBlur}
-      />
+      <div class="slider-row">
+        <span class="slider-label">{$t("settings.glassBlur")}</span>
+        <input
+          type="range"
+          min="0"
+          max="40"
+          step="1"
+          bind:value={$settings.glassBlur}
+        />
+        <span class="slider-value">{$settings.glassBlur}px</span>
+      </div>
+
+      <div class="slider-row">
+        <span class="slider-label">{$t("settings.glassSaturation")}</span>
+        <input
+          type="range"
+          min="100"
+          max="220"
+          step="5"
+          bind:value={$settings.glassSaturation}
+        />
+        <span class="slider-value">{$settings.glassSaturation}%</span>
+      </div>
+
+      <div class="slider-row">
+        <span class="slider-label">{$t("settings.glassBorder")}</span>
+        <input
+          type="range"
+          min="0"
+          max="0.6"
+          step="0.02"
+          bind:value={$settings.glassBorderAlpha}
+        />
+        <span class="slider-value">{$settings.glassBorderAlpha.toFixed(2)}</span>
+      </div>
+
+      <div class="slider-row">
+        <span class="slider-label">{$t("settings.windowRadius")}</span>
+        <input
+          type="range"
+          min="0"
+          max="28"
+          step="1"
+          bind:value={$settings.windowRadius}
+        />
+        <span class="slider-value">{$settings.windowRadius}px</span>
+      </div>
+
+      <h3>{$t("settings.buttonStyle")}</h3>
+      <div class="seg">
+        <button
+          class:active={$settings.glassButtonStyle === "auto"}
+          on:click={() => settings.update((s) => ({ ...s, glassButtonStyle: "auto" }))}
+        >{$t("settings.buttonStyle.auto")}</button>
+        <button
+          class:active={$settings.glassButtonStyle === "frost"}
+          on:click={() => settings.update((s) => ({ ...s, glassButtonStyle: "frost" }))}
+        >{$t("settings.buttonStyle.frost")}</button>
+        <button
+          class:active={$settings.glassButtonStyle === "dense"}
+          on:click={() => settings.update((s) => ({ ...s, glassButtonStyle: "dense" }))}
+        >{$t("settings.buttonStyle.dense")}</button>
+      </div>
+
+      <h3>{$t("settings.density")}</h3>
+      <div class="seg">
+        <button
+          class:active={$settings.density === "comfortable"}
+          on:click={() => settings.update((s) => ({ ...s, density: "comfortable" }))}
+        >{$t("settings.density.comfortable")}</button>
+        <button
+          class:active={$settings.density === "compact"}
+          on:click={() => settings.update((s) => ({ ...s, density: "compact" }))}
+        >{$t("settings.density.compact")}</button>
+      </div>
 
       <label class="toggle">
         <input type="checkbox" bind:checked={$settings.reduceMotion} />
@@ -372,14 +442,21 @@
       grid-column: span 2;
     }
   }
+  /* Concentric-corner card following Apple HIG.
+     Sheet container uses --r-lg (28px) with ~8px gap between it and
+     this card, so the card's outer radius is 28 - 8 = 20 on paper,
+     but at the card's narrow inner heights (~80px) that reads as
+     "pill-like" to the eye. Step down to --r-sm (14px) for a
+     clearly rectangular squircle and pad the content out so nothing
+     crowds the rounded edge. */
   .card {
-    padding: 12px 14px;
+    padding: 14px 16px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     background: rgba(255, 255, 255, 0.03);
     border: 1px solid rgba(255, 255, 255, 0.06);
-    border-radius: var(--r-md);
+    border-radius: var(--r-sm);
   }
   h3 {
     font-size: 10px;
@@ -428,6 +505,28 @@
     display: flex;
     align-items: center;
     gap: 10px;
+  }
+  /* Dense slider row: label left, slider flexes, current value right.
+     Lets the user see exactly what each Liquid Glass tuning knob is
+     doing without hunting for separate readouts. */
+  .slider-row {
+    display: grid;
+    grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr) 52px;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+  }
+  .slider-label {
+    color: var(--fg-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-size: 9.5px;
+  }
+  .slider-value {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: var(--fg);
+    font-size: 11px;
   }
   .swatch {
     width: 28px;

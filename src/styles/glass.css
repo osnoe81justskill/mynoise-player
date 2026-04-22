@@ -90,10 +90,10 @@
  * through to the page background, not just the pill's own paint. */
 .glass-adapt {
   position: relative;
-  background: rgba(255, 255, 255, 0.04);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, calc(var(--glass-alpha) * 2));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border: 1px solid var(--glass-border);
   border-radius: 999px;
 }
 /* Children auto-invert against whatever is behind the pill. Use on
@@ -111,6 +111,63 @@
 .glass-adapt-ghost {
   mix-blend-mode: difference;
   color: #fff;
+}
+
+/* ─── User-selectable button appearance (Settings → Стиль кнопок) ────
+ * Writes data-glass-buttons on <html>. Each mode rewrites how the
+ * adaptive primitives render so the user can pick the trade-off
+ * between "quiet and weightless" and "always visibly bordered". */
+
+/* Adaptive (default) — primitives keep their design above. */
+[data-glass-buttons="auto"] .glass-adapt-ghost {
+  mix-blend-mode: difference;
+}
+
+/* Frosted — always-visible frost pill even for ghost buttons, so
+ * transport/titlebar icons sit on their own clear surface without
+ * needing the backdrop to do the work. Blend stays on the icon, the
+ * pill itself is a normal layer. */
+[data-glass-buttons="frost"] .glass-adapt,
+[data-glass-buttons="frost"] .glass-adapt-ghost {
+  background: rgba(255, 255, 255, calc(var(--glass-alpha) * 3));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  padding: 4px 8px;
+  mix-blend-mode: normal;
+}
+[data-glass-buttons="frost"] .glass-adapt > :not(.no-adapt),
+[data-glass-buttons="frost"] .glass-adapt-ghost {
+  color: #fff;
+}
+
+/* Dense — opaque dark pill (Control Center look). Icon is plain
+ * white, no blend. Guaranteed contrast over any backdrop at the cost
+ * of the "weightless" feel. */
+[data-glass-buttons="dense"] .glass-adapt,
+[data-glass-buttons="dense"] .glass-adapt-ghost {
+  background: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  padding: 4px 8px;
+  mix-blend-mode: normal;
+  color: #fff;
+}
+[data-glass-buttons="dense"] .glass-adapt > :not(.no-adapt),
+[data-glass-buttons="dense"] .glass-adapt-ghost {
+  mix-blend-mode: normal;
+  color: #fff;
+}
+
+/* ─── Density (Settings → Плотность) ─────────────────────────────
+ * Tightens or loosens padding/font-size on tab pills + titlebar
+ * buttons. Writes data-density on <html>. */
+[data-density="compact"] .glass-adapt,
+[data-density="compact"] .glass-adapt-ghost {
+  font-size: 10.5px;
 }
 
 /* Squircle — better iOS look than plain border-radius on large surfaces. */

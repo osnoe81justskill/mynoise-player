@@ -173,9 +173,12 @@
       box-shadow 0.32s ease;
   }
   .head.scrolled {
-    background: rgba(0, 0, 0, 0.42);
-    backdrop-filter: blur(16px) saturate(150%);
-    -webkit-backdrop-filter: blur(16px) saturate(150%);
+    /* Strong dark glass well — cards sliding underneath should be
+       unmistakably blurred + dimmed so the search/chips row sits on
+       its own readable surface. */
+    background: rgba(0, 0, 0, 0.58);
+    backdrop-filter: blur(48px) saturate(170%);
+    -webkit-backdrop-filter: blur(48px) saturate(170%);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   }
   .library.embedded .head {
