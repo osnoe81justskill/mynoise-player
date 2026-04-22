@@ -398,20 +398,20 @@
        on the right as the one generator-scoped action. -->
   <header class="top">
     {#if meta}
-      <div class="title-block">
+      <div class="title-block glass-adapt">
         <div class="title">{meta.title}</div>
-        <div class="status">
-          {#if loading}
-            {$t("status.loading")} {loadedCount}/20
-          {:else if errorMsg}
-            <span class="err">{$t("status.error")}: {errorMsg}</span>
-          {:else}
-            &nbsp;
-          {/if}
-        </div>
+        {#if loading || errorMsg}
+          <div class="status">
+            {#if loading}
+              {$t("status.loading")} {loadedCount}/20
+            {:else if errorMsg}
+              <span class="err">{$t("status.error")}: {errorMsg}</span>
+            {/if}
+          </div>
+        {/if}
       </div>
       <button
-        class="fav glass"
+        class="fav glass-adapt"
         class:on={$favourites.includes(meta.url)}
         on:click={toggleFavourite}
         aria-label="Избранное"
@@ -537,61 +537,62 @@
     position: relative;
   }
   .top {
+    position: relative;
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 12px;
     min-height: 40px;
   }
+  /* Adaptive pill: frosted glass whose children auto-invert against the
+     backdrop via .glass-adapt. No drop shadow, no hard scrim. */
   .title-block {
-    flex: 1;
-    text-align: center;
-    /* Quiet dark halo behind the title so white text remains legible
-       over bright/colourful backgrounds without needing a full chip. */
-    padding: 4px 12px;
-    border-radius: var(--r-pill);
-    background: radial-gradient(
-      ellipse at center,
-      rgba(0, 0, 0, 0.38) 0%,
-      rgba(0, 0, 0, 0.22) 55%,
-      rgba(0, 0, 0, 0) 100%
-    );
+    flex: 0 0 auto;
+    margin: 0 auto;
+    padding: 6px 16px;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    max-width: min(60vw, 520px);
   }
   .title {
     font-size: 15px;
     font-weight: 600;
     letter-spacing: -0.005em;
-    color: #fff;
-    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
   }
   .status {
-    font-size: 11px;
-    color: rgba(255, 255, 255, 0.72);
+    font-size: 10.5px;
     text-transform: uppercase;
     letter-spacing: 0.1em;
-    margin-top: 2px;
-    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
   }
   .err {
     color: #ff6e7a;
   }
   .fav {
-    background: rgba(255, 255, 255, 0.05);
-    border: 0;
-    width: 36px;
-    height: 36px;
-    border-radius: 999px;
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    appearance: none;
+    width: 34px;
+    height: 34px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--fg-dim);
     cursor: pointer;
-    transition: transform 0.3s var(--spring-soft), color 0.2s ease;
+    transition: transform 0.3s var(--spring-soft);
   }
   .fav:hover {
-    color: var(--fg);
-    transform: scale(1.08);
+    transform: translateY(-50%) scale(1.08);
   }
   .fav.on {
+    /* Accent only when toggled on; lives inside glass-adapt so the
+       icon colour is shown via difference blend against backdrop. */
     color: #ff6577;
   }
   .rack-wrap {

@@ -69,6 +69,50 @@
   box-shadow: inset 0 1px 0 var(--glass-border);
 }
 
+/* Adaptive Liquid Glass.
+ *
+ * A frosted pill that renders as a thin transparent glass surface and
+ * relies on `mix-blend-mode: difference` on its descendant text/icons
+ * to stay maximally readable against *any* backdrop — bright, dark,
+ * rainbow, or an aurora — without any drop shadow or hard outline.
+ *
+ * How it reads:
+ *  - Over a white wall the icons become black.
+ *  - Over a black wall they stay white.
+ *  - Over a saturated colour they become the complement.
+ *
+ * The pill itself is almost invisible on dark scenes (as intended —
+ * Liquid Glass should feel weightless) and subtly brightens on bright
+ * scenes thanks to the saturate boost, which is where it's most
+ * needed to separate the control from the backdrop.
+ *
+ * Do NOT add `isolation: isolate` here — difference blend has to reach
+ * through to the page background, not just the pill's own paint. */
+.glass-adapt {
+  position: relative;
+  background: rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+/* Children auto-invert against whatever is behind the pill. Use on
+ * icons and short text (titles, mute dots, etc). Add `.no-adapt` on a
+ * child to opt it back out. */
+.glass-adapt > :not(.no-adapt) {
+  mix-blend-mode: difference;
+  color: #fff;
+}
+
+/* Ghost adaptive — no frost pill, just the auto-invert behaviour for
+ * bare icons (titlebar window controls, transport icons, etc). The
+ * element itself blends with the backdrop via difference, so a white
+ * icon reads black on white, white on black, complement on colour. */
+.glass-adapt-ghost {
+  mix-blend-mode: difference;
+  color: #fff;
+}
+
 /* Squircle — better iOS look than plain border-radius on large surfaces. */
 .squircle {
   border-radius: 30% / 25%;

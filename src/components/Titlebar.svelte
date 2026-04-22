@@ -60,7 +60,7 @@
 
   <div class="right">
     <button
-      class="tbtn gear"
+      class="tbtn gear glass-adapt-ghost"
       class:active={settingsActive}
       on:click={() => dispatch("settings")}
       aria-label={$t("nav.settings")}
@@ -68,12 +68,12 @@
     >
       <Icon name="settings" size={14} />
     </button>
-    <button class="tbtn" on:click={() => win("minimize")} aria-label="Свернуть">
+    <button class="tbtn glass-adapt-ghost" on:click={() => win("minimize")} aria-label="Свернуть">
       <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.4">
         <path d="M1 5h8" />
       </svg>
     </button>
-    <button class="tbtn close" on:click={() => win("close")} aria-label="Закрыть">
+    <button class="tbtn close glass-adapt-ghost" on:click={() => win("close")} aria-label="Закрыть">
       <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.4">
         <path d="M1 1l8 8 M9 1l-8 8" />
       </svg>
@@ -104,19 +104,22 @@
     justify-content: center;
     pointer-events: none; /* only the titlebar itself owns drag */
   }
+  /* Drag-affordance pill, adaptive via mix-blend-difference so it stays
+     visible over bright or dark scenes alike. */
   .pill {
     width: 44px;
     height: 4px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.14);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    background: #fff;
+    mix-blend-mode: difference;
+    opacity: 0.85;
     transition:
       width 0.45s var(--spring),
-      background 0.3s ease;
+      opacity 0.3s ease;
   }
   .titlebar:hover .pill {
     width: 54px;
-    background: rgba(255, 255, 255, 0.22);
+    opacity: 1;
   }
 
   .right {
@@ -127,11 +130,12 @@
     -webkit-app-region: no-drag;
     z-index: 1;
   }
+  /* Window control buttons — bare icons that auto-invert against the
+     backdrop via .glass-adapt-ghost. No hover fill, no accent glow. */
   .tbtn {
     appearance: none;
     border: 0;
     background: transparent;
-    color: var(--fg-faint);
     width: 28px;
     height: 22px;
     border-radius: 7px;
@@ -139,11 +143,12 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: background 0.2s ease, color 0.2s ease;
+    opacity: 0.78;
+    transition: opacity 0.2s ease, transform 0.25s var(--spring);
   }
   .tbtn:hover {
-    background: rgba(255, 255, 255, 0.08);
-    color: var(--fg);
+    opacity: 1;
+    transform: scale(1.08);
   }
   .tbtn.gear {
     width: 26px;
@@ -151,12 +156,20 @@
     margin-right: 6px;
   }
   .tbtn.gear.active {
-    background: rgba(255, 255, 255, 0.1);
-    color: var(--fg);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+    opacity: 1;
+  }
+  .tbtn.gear.active::after {
+    content: "";
+    position: absolute;
+    bottom: 2px;
+    width: 10px;
+    height: 2px;
+    border-radius: 2px;
+    background: #fff;
   }
   .tbtn.close:hover {
-    background: rgba(220, 70, 70, 0.85);
-    color: #fff;
+    /* Close flashes the destructive-red hint; difference inverts it
+       back to a warm shade on pure-white backdrops, still reads. */
+    color: #ff5c5c;
   }
 </style>

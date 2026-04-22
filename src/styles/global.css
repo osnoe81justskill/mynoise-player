@@ -40,12 +40,33 @@ body {
   position: relative;
   border-radius: var(--r-window);
   overflow: hidden;
-  contain: layout paint;
+  /* Belt-and-suspenders clipping: `overflow: hidden + border-radius`
+     alone doesn't always clip compositor-promoted children (anything
+     with `backdrop-filter`, `transform`, `will-change`…), which leaves
+     faint straight-line seams hugging the rounded edge. `clip-path`
+     forces the GPU compositor to honour the squircle for every layer
+     underneath, and the mask covers the one renderer path where
+     clip-path is still ignored. */
+  clip-path: inset(0 round var(--r-window));
+  -webkit-mask-image: radial-gradient(#000, #000);
+          mask-image: radial-gradient(#000, #000);
   isolation: isolate;
   box-shadow:
-    0 30px 70px rgba(0, 0, 0, 0.55),
     0 2px 0 rgba(255, 255, 255, 0.04) inset,
     0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+}
+
+/* External drop shadow lives on body, OUTSIDE the clip, so it spreads
+   as a rounded halo without bleeding inside the app surface or
+   getting squared off by the clip. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  border-radius: var(--r-window);
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  z-index: -1;
 }
 
 input,

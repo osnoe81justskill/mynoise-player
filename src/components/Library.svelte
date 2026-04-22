@@ -29,6 +29,13 @@
   let filter: Category | "all" | "fav" = "all";
   let pasteOpen = false;
   let customUrl = "";
+  /** Set to true once the user has scrolled the card grid downward;
+   *  drives the .scrolled class on the sticky header so it darkens
+   *  into a readable well only when it's actually covering cards. */
+  let scrolled = false;
+  function onScroll(e: Event) {
+    scrolled = (e.currentTarget as HTMLElement).scrollTop > 2;
+  }
 
   $: entries = CATALOG.filter((e) => {
     if (filter === "fav" && !$favourites.includes(e.url)) return false;
@@ -45,8 +52,8 @@
   const CATS: Category[] = Object.keys(CATEGORY_LABELS) as Category[];
 </script>
 
-<div class="library" class:embedded>
-  <header class="head">
+<div class="library" class:embedded on:scroll={onScroll}>
+  <header class="head" class:scrolled>
     <div class="search-row">
       <Icon name="search" size={15} />
       <input
@@ -147,9 +154,9 @@
     gap: 10px;
   }
 
-  /* Quiet-glass header: no top darkening, just a faint backdrop-blur so
-     the search/chips row stays readable while the user scrolls cards
-     underneath. */
+  /* Sticky header. Transparent at scrollTop=0 so nothing obstructs the
+     hero area, then smoothly darkens into a readable glass well once
+     cards start sliding underneath it. */
   .head {
     position: sticky;
     top: 0;
@@ -158,17 +165,24 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    /* Slightly darker well so search + chips stay readable over any
-       generator backdrop (especially the rainbow bloom cases). */
-    background: rgba(0, 0, 0, 0.28);
-    backdrop-filter: blur(14px) saturate(140%);
-    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    background: transparent;
     border-radius: 12px;
+    transition:
+      background 0.32s ease,
+      backdrop-filter 0.32s ease,
+      box-shadow 0.32s ease;
+  }
+  .head.scrolled {
+    background: rgba(0, 0, 0, 0.42);
+    backdrop-filter: blur(16px) saturate(150%);
+    -webkit-backdrop-filter: blur(16px) saturate(150%);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   }
   .library.embedded .head {
-    background: rgba(0, 0, 0, 0.24);
     padding: 6px 6px 4px;
+  }
+  .library.embedded .head.scrolled {
+    background: rgba(0, 0, 0, 0.34);
   }
 
   .search-row {
@@ -262,10 +276,14 @@
     gap: 3px 10px;
     padding-bottom: 2px;
   }
+  /* Chips auto-invert via mix-blend-difference so they stay readable
+     against whatever card / backdrop sits behind them — brightest
+     hover state is pure white and always has max contrast. */
   .chips button {
     appearance: none;
     background: transparent;
-    color: rgba(255, 255, 255, 0.75);
+    color: #fff;
+    mix-blend-mode: difference;
     border: 0;
     font-size: 11px;
     padding: 4px 2px 6px;
@@ -274,12 +292,15 @@
     align-items: center;
     gap: 4px;
     position: relative;
-    transition: color 0.2s ease, transform 0.25s var(--spring-soft);
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+    opacity: 0.72;
+    transition: opacity 0.2s ease, transform 0.25s var(--spring-soft);
   }
   .chips button:hover {
-    color: #fff;
+    opacity: 1;
     transform: translateY(-1px);
+  }
+  .chips button.active {
+    opacity: 1;
   }
   .chips button::after {
     content: "";

@@ -91,7 +91,7 @@
   <div class="label" title={label}>{label}</div>
   <button
     type="button"
-    class="mute"
+    class="mute glass-adapt"
     class:on={muted}
     on:click={() => dispatch('mute', { index, muted: !muted })}
     aria-label="Mute band"
@@ -173,7 +173,7 @@
   }
   .label {
     font-size: 10.5px;
-    color: rgba(255, 255, 255, 0.82);
+    color: var(--fg-dim);
     line-height: 1.1;
     text-align: center;
     height: 2.2em;
@@ -181,42 +181,38 @@
     text-overflow: ellipsis;
     max-width: 62px;
     white-space: nowrap;
-    /* Readable against any background the generator throws at us. */
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
   }
   .track:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 3px;
   }
 
+  /* Bar mute pill \u2014 .glass-adapt handles the frost + adaptive icon
+     contrast, so we only size it and define the dot indicator. */
   .mute {
     appearance: none;
-    border: 0;
     padding: 0;
-    background: transparent;
-    width: 22px;
-    height: 18px;
+    width: 24px;
+    height: 16px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    opacity: 0.55;
-    transition: opacity 0.2s ease, transform 0.3s var(--spring);
+    transition: transform 0.3s var(--spring);
   }
   .mute:hover {
-    opacity: 1;
     transform: translateY(-1px);
   }
   .mute .dot {
     width: 10px;
     height: 3px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.55);
-    transition: background 0.2s ease, width 0.25s var(--spring);
+    background: #fff;
+    transition: width 0.25s var(--spring);
   }
   .mute.on .dot {
-    background: rgba(255, 255, 255, 0.18);
-    width: 6px;
+    width: 4px;
+    opacity: 0.6;
   }
   /* Muted band — fill collapses to a rail and cap sinks. */
   .bar.muted .fill,
