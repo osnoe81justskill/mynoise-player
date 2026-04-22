@@ -26,9 +26,18 @@ body,
 }
 
 body {
-  /* When window is transparent (Tauri decorations off) the WebView
-     renders onto a real alpha background — fine on Windows/macOS. */
   background: transparent;
+}
+
+/* Frameless rounded window. The Tauri webview is transparent, so we
+   mask the root with a squircle radius; DWM shadow handles depth. */
+#app {
+  border-radius: var(--r-window);
+  overflow: hidden;
+  box-shadow:
+    0 30px 70px rgba(0, 0, 0, 0.55),
+    0 2px 0 rgba(255, 255, 255, 0.04) inset,
+    0 0 0 1px rgba(255, 255, 255, 0.05) inset;
 }
 
 input,

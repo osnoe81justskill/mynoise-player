@@ -1,9 +1,29 @@
 <script lang="ts">
+  /**
+   * Settings overlay.
+   *
+   * Dense, compact layout. Uses a responsive 2-column grid above 720 px
+   * so short toggles don't consume full-width rows, and stacks to a
+   * single column on narrow sheets. Every section is framed by a faint
+   * glass panel; section titles are tiny uppercase labels.
+   *
+   * Includes the v0.2 Cache panel (policy + size + clear) and the
+   * bundled-backgrounds gallery.
+   */
   import { settings, applySettingsToRoot, type Theme } from "$lib/store/settings";
   import { setLang, t, type Lang } from "$lib/i18n";
   import Icon from "./glass/Icon.svelte";
   import { open as pickFile } from "@tauri-apps/plugin-dialog";
   import { isTauri } from "$lib/tauri";
+  import { invoke } from "@tauri-apps/api/core";
+  import {
+    diskCacheSize,
+    clearDiskCache,
+    setCachePolicy,
+    type CachePolicy,
+  } from "$lib/audio/bufferCache";
+  import { onMount } from "svelte";
+  import { BUNDLED_BACKGROUNDS } from "$lib/assets/backgrounds";
 
   $: applySettingsToRoot($settings);
 
@@ -43,189 +63,355 @@
     });
   }
 
-  /** Convert a Tauri filesystem path to a webview-safe asset URL. */
   function convertFileSrc(p: string): string {
     return `asset://localhost/${encodeURIComponent(p).replace(/%2F/g, "/")}`;
   }
 
   const THEMES: Theme[] = ["auto", "dark", "light"];
   const LANGS: (Lang | "auto")[] = ["auto", "en", "ru"];
+  const CACHE_MODES: CachePolicy["mode"][] = ["session", "temp", "permanent", "favouritesOnly"];
+
+  let cacheSize = 0;
+  let cacheCount = 0;
+  let defaultCacheDir = "";
+  let busy = false;
+
+  async function refreshCache() {
+    const r = await diskCacheSize();
+    cacheSize = r.bytes;
+    cacheCount = r.count;
+  }
+  onMount(async () => {
+    if (isTauri()) {
+      try {
+        defaultCacheDir = await invoke<string>("default_cache_dir");
+      } catch {
+        /* empty */
+      }
+    }
+    refreshCache();
+  });
+
+  function humanSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+  }
+
+  async function pickCacheFolder() {
+    if (!isTauri()) return;
+    const picked = await pickFile({ directory: true, multiple: false });
+    if (typeof picked === "string") {
+      settings.update((s) => ({
+        ...s,
+        cache: { mode: "permanent", path: picked },
+      }));
+    }
+  }
+  async function openCacheFolder() {
+    if (!isTauri()) return;
+    const path =
+      $settings.cache.mode === "permanent" ? $settings.cache.path : defaultCacheDir;
+    if (!path) return;
+    await invoke("open_folder", { path });
+  }
+  async function clearAll() {
+    busy = true;
+    await clearDiskCache("all");
+    busy = false;
+    refreshCache();
+  }
+  async function clearNonFav() {
+    busy = true;
+    await clearDiskCache("nonFavourite");
+    busy = false;
+    refreshCache();
+  }
+
+  function setMode(m: CachePolicy["mode"]) {
+    let next: CachePolicy;
+    if (m === "permanent") {
+      next = {
+        mode: "permanent",
+        path: $settings.cache.mode === "permanent" ? $settings.cache.path : defaultCacheDir,
+      };
+    } else if (m === "session") {
+      next = { mode: "session" };
+    } else if (m === "temp") {
+      next = { mode: "temp" };
+    } else {
+      next = { mode: "favouritesOnly" };
+    }
+    settings.update((s) => ({ ...s, cache: next }));
+    setCachePolicy(next);
+    refreshCache();
+  }
+
+  function pickBundled(id: string, src: string) {
+    settings.update((s) => ({ ...s, customBackground: src, pinBackground: true }));
+  }
+  function useSoundscape() {
+    settings.update((s) => ({ ...s, customBackground: null, pinBackground: false }));
+  }
 </script>
 
 <div class="view">
   <h2>{$t("settings.title")}</h2>
 
-  <section class="glass">
-    <h3>{$t("settings.theme")}</h3>
-    <div class="seg">
-      {#each THEMES as th}
-        <button
-          class:active={$settings.theme === th}
-          on:click={() => settings.update((s) => ({ ...s, theme: th }))}
-        >
-          {$t(`settings.theme.${th}`)}
-        </button>
-      {/each}
-    </div>
+  <div class="grid">
+    <section class="card">
+      <h3>{$t("settings.theme")}</h3>
+      <div class="seg">
+        {#each THEMES as th}
+          <button
+            class:active={$settings.theme === th}
+            on:click={() => settings.update((s) => ({ ...s, theme: th }))}
+          >
+            {$t(`settings.theme.${th}`)}
+          </button>
+        {/each}
+      </div>
 
-    <h3>{$t("settings.language")}</h3>
-    <div class="seg">
-      {#each LANGS as l}
-        <button
-          class:active={$settings.language === l}
-          on:click={() => {
-            settings.update((s) => ({ ...s, language: l }));
-            if (l !== "auto") setLang(l);
-          }}
-        >
-          {l === "auto" ? "Auto" : l.toUpperCase()}
-        </button>
-      {/each}
-    </div>
-  </section>
+      <h3>{$t("settings.language")}</h3>
+      <div class="seg">
+        {#each LANGS as l}
+          <button
+            class:active={$settings.language === l}
+            on:click={() => {
+              settings.update((s) => ({ ...s, language: l }));
+              if (l !== "auto") setLang(l);
+            }}
+          >
+            {l === "auto" ? "Auto" : l.toUpperCase()}
+          </button>
+        {/each}
+      </div>
+    </section>
 
-  <section class="glass">
-    <h3>{$t("settings.accent")}</h3>
-    <div class="accent-row">
+    <section class="card">
+      <h3>{$t("settings.accent")}</h3>
+      <div class="accent-row">
+        <input
+          type="range"
+          min="0"
+          max="359"
+          step="1"
+          bind:value={$settings.accentHue}
+        />
+        <div
+          class="swatch"
+          style:background={`linear-gradient(135deg, hsl(${$settings.accentHue}, 100%, 72%), hsl(${($settings.accentHue + 32) % 360}, 95%, 72%))`}
+        ></div>
+      </div>
+
+      <h3>{$t("settings.glassAlpha")}</h3>
+      <input
+        type="range"
+        min="0.01"
+        max="0.35"
+        step="0.005"
+        bind:value={$settings.glassAlpha}
+      />
+
+      <h3>{$t("settings.glassBlur")}</h3>
       <input
         type="range"
         min="0"
-        max="359"
+        max="40"
         step="1"
-        bind:value={$settings.accentHue}
+        bind:value={$settings.glassBlur}
       />
-      <div
-        class="swatch"
-        style:background={`linear-gradient(135deg, hsl(${$settings.accentHue}, 100%, 72%), hsl(${($settings.accentHue + 32) % 360}, 95%, 72%))`}
-      ></div>
-    </div>
 
-    <h3>{$t("settings.glassAlpha")}</h3>
-    <input
-      type="range"
-      min="0.01"
-      max="0.35"
-      step="0.005"
-      bind:value={$settings.glassAlpha}
-    />
+      <label class="toggle">
+        <input type="checkbox" bind:checked={$settings.reduceMotion} />
+        <span>{$t("settings.reduceMotion")}</span>
+      </label>
+    </section>
 
-    <h3>{$t("settings.glassBlur")}</h3>
-    <input
-      type="range"
-      min="0"
-      max="40"
-      step="1"
-      bind:value={$settings.glassBlur}
-    />
-
-    <label class="toggle">
-      <input type="checkbox" bind:checked={$settings.reduceMotion} />
-      <span>{$t("settings.reduceMotion")}</span>
-    </label>
-  </section>
-
-  <section class="glass">
-    <h3>{$t("settings.customBg")}</h3>
-    <div class="row">
-      <button class="btn" on:click={() => pickImage("customBackground")}>
-        <Icon name="upload" size={14} /> {$t("settings.customBg.pick")}
-      </button>
-      {#if $settings.customBackground}
-        <button class="btn alt" on:click={() => settings.update((s) => ({ ...s, customBackground: null }))}>
-          {$t("settings.customBg.clear")}
+    <section class="card span-2">
+      <h3>{$t("settings.backgrounds")}</h3>
+      <div class="bundles">
+        <button
+          class="bundle"
+          class:active={$settings.customBackground === null}
+          on:click={useSoundscape}
+          title={$t("settings.backgrounds.useSoundscape")}
+        >
+          <div class="bundle-img gradient" style:background="linear-gradient(135deg, #8ecaff, #4a5aff)"></div>
+          <span>{$t("settings.backgrounds.useSoundscape")}</span>
         </button>
-      {/if}
-    </div>
-    {#if $settings.customBackground}
-      <img class="preview" src={$settings.customBackground} alt="bg preview" />
-    {/if}
+        {#each BUNDLED_BACKGROUNDS as bg}
+          <button
+            class="bundle"
+            class:active={$settings.customBackground === bg.src}
+            on:click={() => pickBundled(bg.id, bg.src)}
+            title={bg.name}
+          >
+            <div class="bundle-img" style:background={bg.preview}></div>
+            <span>{bg.name}</span>
+          </button>
+        {/each}
+      </div>
+      <div class="row">
+        <button class="btn" on:click={() => pickImage("customBackground")}>
+          <Icon name="upload" size={14} /> {$t("settings.customBg.pick")}
+        </button>
+        <label class="toggle compact">
+          <input type="checkbox" bind:checked={$settings.pinBackground} />
+          <span>{$t("settings.backgrounds.pin")}</span>
+        </label>
+      </div>
 
-    <h3>{$t("settings.customLogo")}</h3>
-    <div class="row">
-      <button class="btn" on:click={() => pickImage("customLogo")}>
-        <Icon name="upload" size={14} /> {$t("settings.customLogo.pick")}
-      </button>
+      <h3>{$t("settings.customLogo")}</h3>
+      <div class="row">
+        <button class="btn" on:click={() => pickImage("customLogo")}>
+          <Icon name="upload" size={14} /> {$t("settings.customLogo.pick")}
+        </button>
+        {#if $settings.customLogo}
+          <button class="btn alt" on:click={() => settings.update((s) => ({ ...s, customLogo: null }))}>
+            {$t("settings.customLogo.clear")}
+          </button>
+        {/if}
+      </div>
       {#if $settings.customLogo}
-        <button class="btn alt" on:click={() => settings.update((s) => ({ ...s, customLogo: null }))}>
-          {$t("settings.customLogo.clear")}
-        </button>
+        <img class="preview small" src={$settings.customLogo} alt="logo preview" />
       {/if}
-    </div>
-    {#if $settings.customLogo}
-      <img class="preview small" src={$settings.customLogo} alt="logo preview" />
-    {/if}
+    </section>
 
-    <label class="toggle">
-      <input type="checkbox" bind:checked={$settings.offlineCache} />
-      <span>{$t("settings.offlineCache")}</span>
-    </label>
-  </section>
+    <section class="card span-2">
+      <h3>{$t("settings.cache")}</h3>
+      <div class="seg">
+        {#each CACHE_MODES as m}
+          <button
+            class:active={$settings.cache.mode === m}
+            on:click={() => setMode(m)}
+          >
+            {$t(`settings.cache.mode.${m}`)}
+          </button>
+        {/each}
+      </div>
 
-  <section class="glass">
-    <h3>{$t("settings.about")}</h3>
-    <p>{$t("settings.aboutText")}</p>
-    <p class="mono">myNoise Player · v0.1.0</p>
-  </section>
+      {#if $settings.cache.mode === "permanent"}
+        <div class="row">
+          <div class="path mono">
+            {$settings.cache.mode === "permanent" ? $settings.cache.path : ""}
+          </div>
+          <button class="btn" on:click={pickCacheFolder}>
+            {$t("settings.cache.pickFolder")}
+          </button>
+          <button class="btn alt" on:click={openCacheFolder}>
+            {$t("settings.cache.open")}
+          </button>
+        </div>
+      {/if}
+
+      <div class="cache-stats">
+        <span>{$t("settings.cache.size")}:</span>
+        <strong>{humanSize(cacheSize)}</strong>
+        {#if cacheCount > 0}
+          <span class="dim">· {cacheCount}</span>
+        {/if}
+      </div>
+
+      <div class="row">
+        <button class="btn alt" disabled={busy} on:click={clearNonFav}>
+          {$t("settings.cache.clearNonFav")}
+        </button>
+        <button class="btn alt danger" disabled={busy} on:click={clearAll}>
+          {$t("settings.cache.clear")}
+        </button>
+      </div>
+    </section>
+
+    <section class="card span-2 about">
+      <h3>{$t("settings.about")}</h3>
+      <p>{$t("settings.aboutText")}</p>
+      <p class="mono">myNoise Player · v0.2.0</p>
+    </section>
+  </div>
 </div>
 
 <style>
   .view {
-    padding: 16px 22px 60px;
+    padding: 6px 10px 20px;
     overflow: auto;
     height: 100%;
     display: flex;
     flex-direction: column;
-    gap: 16px;
-  }
-  h2 {
-    font-size: 22px;
-    font-weight: 600;
-    margin: 0 0 4px;
-    letter-spacing: -0.01em;
-  }
-  section {
-    padding: 18px 20px;
-    display: flex;
-    flex-direction: column;
     gap: 10px;
   }
+  h2 {
+    font-size: 18px;
+    font-weight: 600;
+    margin: 0 0 2px;
+    letter-spacing: -0.01em;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  @media (min-width: 720px) {
+    .grid {
+      grid-template-columns: 1fr 1fr;
+    }
+    .span-2 {
+      grid-column: span 2;
+    }
+  }
+  .card {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: var(--r-md);
+  }
   h3 {
-    font-size: 11px;
+    font-size: 10px;
     text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--fg-dim);
-    margin: 8px 0 4px;
+    letter-spacing: 0.12em;
+    color: var(--fg-faint);
+    margin: 4px 0 2px;
   }
   .seg {
     display: flex;
-    gap: 4px;
+    gap: 2px;
     background: rgba(255, 255, 255, 0.04);
-    padding: 4px;
+    padding: 3px;
     border-radius: var(--r-pill);
     width: fit-content;
+    flex-wrap: wrap;
   }
   .seg button {
     appearance: none;
     border: 0;
     background: transparent;
     color: var(--fg-dim);
-    padding: 6px 14px;
-    font-size: 12px;
+    padding: 5px 12px;
+    font-size: 11px;
     border-radius: var(--r-pill);
     cursor: pointer;
+    transition: background 0.22s ease, color 0.22s ease;
+  }
+  .seg button:hover {
+    color: var(--fg);
   }
   .seg button.active {
-    background: color-mix(in oklab, var(--accent) 45%, transparent);
+    background: rgba(255, 255, 255, 0.12);
     color: #fff;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
   }
   .accent-row {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
   }
   .swatch {
-    width: 36px;
-    height: 36px;
+    width: 28px;
+    height: 28px;
     border-radius: 50%;
     box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.15);
   }
@@ -239,44 +425,123 @@
     font-size: 12px;
     color: var(--fg-dim);
   }
+  .toggle.compact {
+    font-size: 11px;
+  }
   .row {
     display: flex;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: wrap;
+    align-items: center;
   }
   .btn {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 8px 14px;
+    gap: 5px;
+    padding: 6px 12px;
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.12);
     color: var(--fg);
     border-radius: var(--r-pill);
-    font-size: 12px;
+    font-size: 11px;
     cursor: pointer;
+    transition: background 0.22s ease;
   }
-  .btn:hover {
+  .btn:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.12);
+  }
+  .btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
   }
   .btn.alt {
     background: rgba(0, 0, 0, 0.2);
   }
-  .preview {
-    width: 100%;
-    max-height: 140px;
-    object-fit: cover;
-    border-radius: var(--r-md);
-    margin-top: 8px;
+  .btn.alt.danger:hover {
+    background: rgba(230, 80, 80, 0.25);
+    color: #ffcaca;
+  }
+
+  .bundles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    gap: 8px;
+  }
+  .bundle {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--fg-dim);
+    padding: 0;
+    font-size: 10.5px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    transition: transform 0.3s var(--spring);
+  }
+  .bundle:hover {
+    transform: translateY(-2px);
+    color: var(--fg);
+  }
+  .bundle-img {
+    aspect-ratio: 16 / 10;
+    border-radius: 10px;
+    box-shadow:
+      0 8px 20px rgba(0, 0, 0, 0.4),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    transition: box-shadow 0.3s ease;
+  }
+  .bundle.active .bundle-img {
+    box-shadow:
+      0 12px 28px rgba(0, 0, 0, 0.55),
+      inset 0 0 0 2px var(--accent-green);
+  }
+  .bundle.active {
+    color: #fff;
+  }
+
+  .cache-stats {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--fg-dim);
+  }
+  .cache-stats strong {
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .dim {
+    color: var(--fg-faint);
+  }
+  .path {
+    flex: 1;
+    min-width: 0;
+    padding: 5px 10px;
+    background: rgba(0, 0, 0, 0.25);
+    border-radius: 8px;
+    font-size: 10.5px;
+    color: var(--fg-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .preview.small {
-    max-width: 120px;
-    max-height: 60px;
+    max-width: 96px;
+    max-height: 48px;
     object-fit: contain;
   }
   .mono {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 10.5px;
     color: var(--fg-faint);
+  }
+  .about p {
+    margin: 4px 0;
+    font-size: 12px;
+    color: var(--fg-dim);
+    line-height: 1.5;
   }
 </style>

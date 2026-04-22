@@ -16,6 +16,9 @@
   {disabled}
   aria-label={ariaLabel || title}
   on:click
+  on:wheel
+  on:pointerdown
+  on:pointerup
 >
   <slot />
 </button>

@@ -62,9 +62,12 @@ export class SliderAnimator {
   }
 
   private baseIntervalMs(): number {
-    // Speed 1..8 → 12s..1.5s between target changes.
+    // Speed 1..8 → 36s..4.5s between target changes.
+    // We keep the shape of myNoise's 1.35-base exponential but stretch
+    // the absolute interval 3× so even at "×1" the soundscape evolves
+    // slowly and meditatively rather than flitting every few seconds.
     const s = clamp(this.cfg.speed, 1, 8);
-    return 12000 / Math.pow(1.35, s);
+    return 36000 / Math.pow(1.35, s);
   }
 
   private pickNewTargets(): void {
@@ -104,17 +107,23 @@ export class SliderAnimator {
     if (!this.running) return;
 
     // Ease toward targets with a smoothing factor dependent on speed.
-    const k = 0.025 * this.cfg.speed;
+    // Reduced to 0.3× of the original so slider motion feels buttery
+    // rather than twitchy — matches the 3× slower interval.
+    const k = 0.0075 * this.cfg.speed;
     for (let i = 0; i < 10; i++) {
       const cur = this.getLevel(i);
       const next = cur + (this.targets[i] - cur) * k;
       this.setLevel(i, next);
     }
 
-    // Every "beat" pick new targets.
-    if (Math.random() < 0.04) this.pickNewTargets();
+    // Occasionally pick new targets. The probability is also 3× smaller
+    // than the original, keeping the expected number of beats per second
+    // roughly equal to baseIntervalMs / stepIntervalMs.
+    const stepMs = 50;
+    const retargetProb = stepMs / this.baseIntervalMs();
+    if (Math.random() < retargetProb) this.pickNewTargets();
 
-    this.timer = window.setTimeout(() => this.stepLoop(), 50);
+    this.timer = window.setTimeout(() => this.stepLoop(), stepMs);
   }
 }
 

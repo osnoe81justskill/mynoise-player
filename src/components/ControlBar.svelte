@@ -1,4 +1,16 @@
 <script lang="ts">
+  /**
+   * Transport controls for the player.
+   *
+   *   [reset]  [volume▼]  [ ▶/⏸ xl ]  [anim]  [bell]  [timer]
+   *   └──── panel tabs ────────────────────────────────────┘
+   *
+   * Volume is a single speaker-icon button; clicking it reveals a small
+   * horizontal slider popover so we don't burn three separate buttons
+   * on up/down/level. Clicking the icon a second time (or anywhere
+   * outside the popover) hides it. Scroll-wheel on the icon nudges the
+   * level in 5% steps without opening the popover.
+   */
   import GlassButton from "./glass/GlassButton.svelte";
   import Icon from "./glass/Icon.svelte";
   import { t } from "$lib/i18n";
@@ -10,10 +22,12 @@
   export let timerActive = false;
   export let bellActive = false;
   export let activePanel: string | null = null;
+  export let volume = 0.8;
 
   const dispatch = createEventDispatcher<{
-    action: "play" | "reset" | "volUp" | "volDown" | "animation" | "timer" | "bell" | "mini";
+    action: "play" | "reset" | "animation" | "timer" | "bell";
     panel: string;
+    volume: number;
   }>();
 
   type IconName = "library" | "stereo" | "tape" | "sliders" | "save" | "eq";
@@ -30,6 +44,33 @@
     { id: "save", icon: "save", labelKey: "panel.save" },
     { id: "ieq", icon: "eq", labelKey: "panel.ieq" },
   ];
+
+  let volOpen = false;
+  let volRef: HTMLDivElement | null = null;
+
+  function iconForVol(v: number): "volume-down" | "volume-up" | "volume-mute" {
+    if (v <= 0.01) return "volume-mute";
+    if (v < 0.5) return "volume-down";
+    return "volume-up";
+  }
+
+  function onVolInput(e: Event) {
+    const v = parseFloat((e.target as HTMLInputElement).value);
+    dispatch("volume", v);
+  }
+  function onWheel(e: WheelEvent) {
+    e.preventDefault();
+    const step = e.deltaY < 0 ? 0.05 : -0.05;
+    dispatch("volume", Math.max(0, Math.min(1, volume + step)));
+  }
+
+  function onDocClick(e: MouseEvent) {
+    if (!volRef) return;
+    if (!volRef.contains(e.target as Node)) volOpen = false;
+  }
+  $: if (volOpen) {
+    window.addEventListener("mousedown", onDocClick, { once: true });
+  }
 </script>
 
 <div class="bar">
@@ -41,20 +82,32 @@
     >
       <Icon name="reset" size={16} />
     </GlassButton>
-    <GlassButton
-      size="sm"
-      title={$t("controls.volumeDown")}
-      on:click={() => dispatch("action", "volDown")}
-    >
-      <Icon name="volume-down" size={16} />
-    </GlassButton>
-    <GlassButton
-      size="sm"
-      title={$t("controls.volumeUp")}
-      on:click={() => dispatch("action", "volUp")}
-    >
-      <Icon name="volume-up" size={16} />
-    </GlassButton>
+
+    <div class="vol-wrap" bind:this={volRef}>
+      <GlassButton
+        size="sm"
+        title={`${$t("controls.volume")}: ${Math.round(volume * 100)}%`}
+        active={volOpen}
+        on:click={() => (volOpen = !volOpen)}
+        on:wheel={onWheel}
+      >
+        <Icon name={iconForVol(volume)} size={16} />
+      </GlassButton>
+      {#if volOpen}
+        <div class="popover glass" role="dialog">
+          <input
+            class="vol-slider"
+            type="range"
+            min="0"
+            max="1"
+            step="0.01"
+            value={volume}
+            on:input={onVolInput}
+          />
+          <div class="vol-label">{Math.round(volume * 100)}%</div>
+        </div>
+      {/if}
+    </div>
   </div>
 
   <GlassButton
@@ -119,25 +172,94 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 24px;
+    gap: 20px;
   }
   .group {
     display: flex;
-    gap: 10px;
+    gap: 8px;
+    align-items: center;
   }
+  .vol-wrap {
+    position: relative;
+  }
+  .popover {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 10px 14px;
+    border-radius: var(--r-lg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    width: 180px;
+    z-index: 20;
+    animation: fade-in-up 0.24s var(--spring) both;
+  }
+  .vol-slider {
+    width: 100%;
+    appearance: none;
+    background: transparent;
+    height: 18px;
+  }
+  .vol-slider::-webkit-slider-runnable-track {
+    height: 4px;
+    background: linear-gradient(
+      90deg,
+      color-mix(in oklab, var(--accent-green) 70%, transparent),
+      color-mix(in oklab, var(--accent-green-hot) 60%, transparent)
+    );
+    border-radius: 999px;
+  }
+  .vol-slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    margin-top: -5px;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
+    cursor: pointer;
+  }
+  .vol-slider::-moz-range-track {
+    height: 4px;
+    background: linear-gradient(
+      90deg,
+      color-mix(in oklab, var(--accent-green) 70%, transparent),
+      color-mix(in oklab, var(--accent-green-hot) 60%, transparent)
+    );
+    border-radius: 999px;
+  }
+  .vol-slider::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    border: 0;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
+    cursor: pointer;
+  }
+  .vol-label {
+    font-size: 10px;
+    color: var(--fg-dim);
+    letter-spacing: 0.04em;
+  }
+
   .spin {
     width: 22px;
     height: 22px;
     border-radius: 50%;
     border: 2px solid rgba(255, 255, 255, 0.25);
-    border-top-color: #fff;
-    animation: spin 0.9s linear infinite;
+    border-top-color: var(--accent-green);
+    animation: spin 1.3s linear infinite;
   }
+
   .panels {
     display: flex;
     justify-content: center;
-    gap: 6px;
-    margin-top: 14px;
+    gap: 4px;
+    margin-top: 10px;
     flex-wrap: wrap;
   }
   .tab {
@@ -145,12 +267,12 @@
     border: 0;
     background: rgba(255, 255, 255, 0.04);
     color: var(--fg-dim);
-    font-size: 12px;
-    padding: 6px 12px;
+    font-size: 11px;
+    padding: 5px 10px;
     border-radius: var(--r-pill);
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     cursor: pointer;
     transition:
       background 0.22s ease,
@@ -163,8 +285,18 @@
     transform: translateY(-1px);
   }
   .tab.active {
-    background: color-mix(in oklab, var(--accent) 40%, transparent);
+    background: rgba(255, 255, 255, 0.12);
     color: #fff;
-    box-shadow: 0 8px 20px color-mix(in oklab, var(--accent) 32%, transparent);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+      0 6px 16px rgba(0, 0, 0, 0.3);
+  }
+  .tab.active::after {
+    content: "";
+    width: 4px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--accent-green);
+    box-shadow: 0 0 6px color-mix(in oklab, var(--accent-green) 60%, transparent);
   }
 </style>

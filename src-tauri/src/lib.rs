@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -20,7 +21,7 @@ async fn fetch_page(url: String) -> Result<PageResult, String> {
     let client = reqwest::Client::builder()
         .user_agent(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
-             (KHTML, like Gecko) Chrome/125.0 Safari/537.36 myNoisePlayer/0.1",
+             (KHTML, like Gecko) Chrome/125.0 Safari/537.36 myNoisePlayer/0.2",
         )
         .build()
         .map_err(|e| e.to_string())?;
@@ -45,6 +46,85 @@ async fn fetch_audio(url: String) -> Result<Vec<u8>, String> {
     }
     let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
     Ok(bytes.to_vec())
+}
+
+/// Resolve the default permanent-cache folder (%APPDATA%/mynoise-player/cache).
+#[tauri::command]
+fn default_cache_dir(app: AppHandle) -> Result<String, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("cache");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.to_string_lossy().to_string())
+}
+
+/// Write a single cached stem to disk. Path is already sanitised by the
+/// frontend (see `bufferCache.ts`).
+#[tauri::command]
+async fn write_cache_file(path: String, bytes: Vec<u8>) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    if let Some(parent) = p.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    tokio::fs::write(&p, &bytes)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn read_cache_file(path: String) -> Result<Vec<u8>, String> {
+    tokio::fs::read(&path).await.map_err(|e| e.to_string())
+}
+
+/// Recursive `du` on the cache directory — only called by Settings UI.
+#[tauri::command]
+fn cache_dir_size(path: String) -> Result<u64, String> {
+    fn walk(p: &Path) -> u64 {
+        let mut total = 0;
+        let Ok(rd) = std::fs::read_dir(p) else {
+            return 0;
+        };
+        for entry in rd.flatten() {
+            let Ok(m) = entry.metadata() else { continue };
+            if m.is_file() {
+                total += m.len();
+            } else if m.is_dir() {
+                total += walk(&entry.path());
+            }
+        }
+        total
+    }
+    let p = PathBuf::from(&path);
+    if !p.exists() {
+        return Ok(0);
+    }
+    Ok(walk(&p))
+}
+
+#[tauri::command]
+fn cache_dir_clear(path: String, _scope: String) -> Result<u64, String> {
+    // v0.2: "all" semantics; non-favourite filtering is handled by the
+    // IndexedDB tier only (frontend knows favourite shortcodes).
+    let p = PathBuf::from(&path);
+    if !p.exists() {
+        return Ok(0);
+    }
+    let before = cache_dir_size(path.clone()).unwrap_or(0);
+    if let Ok(rd) = std::fs::read_dir(&p) {
+        for entry in rd.flatten() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    Ok(before)
+}
+
+/// Open the given folder in the user's default file manager (Explorer on Windows).
+#[tauri::command]
+fn open_folder(path: String) -> Result<(), String> {
+    open::that(&path).map_err(|e| e.to_string())
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -101,7 +181,16 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_store::Builder::default().build())
-        .invoke_handler(tauri::generate_handler![fetch_page, fetch_audio])
+        .invoke_handler(tauri::generate_handler![
+            fetch_page,
+            fetch_audio,
+            default_cache_dir,
+            write_cache_file,
+            read_cache_file,
+            cache_dir_size,
+            cache_dir_clear,
+            open_folder,
+        ])
         .setup(|app| {
             let handle = app.handle().clone();
             if let Err(e) = build_tray(&handle) {

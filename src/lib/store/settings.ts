@@ -1,5 +1,6 @@
 import { persisted } from "./persist";
 import type { Lang } from "../i18n";
+import type { CachePolicy } from "../audio/bufferCache";
 
 export type Theme = "auto" | "dark" | "light";
 
@@ -10,9 +11,15 @@ export interface UserSettings {
   glassAlpha: number; // 0.01..0.3 (maps to --glass-alpha)
   glassBlur: number; // 4..40
   reduceMotion: boolean;
-  customBackground: string | null; // data URL or file path
+  customBackground: string | null; // data URL or bundled-background id
   customLogo: string | null;
-  offlineCache: boolean;
+  /** When true, keep the current custom/bundled background even while a
+   *  generator is playing (otherwise the player's own background wins). */
+  pinBackground: boolean;
+  /** Keep playing audio when the user navigates to Library or Settings.
+   *  Off by default is cruel — v0.2 defaults to ON. */
+  keepPlayingAcrossViews: boolean;
+  cache: CachePolicy;
   lastGeneratorUrl: string | null;
   masterVolume: number; // 0..1
 }
@@ -26,7 +33,9 @@ export const DEFAULTS: UserSettings = {
   reduceMotion: false,
   customBackground: null,
   customLogo: null,
-  offlineCache: false,
+  pinBackground: false,
+  keepPlayingAcrossViews: true,
+  cache: { mode: "session" },
   lastGeneratorUrl: null,
   masterVolume: 0.8,
 };

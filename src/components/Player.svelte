@@ -1,18 +1,23 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
   import { NoiseEngine, type StereoWidth } from "$lib/audio/engine";
+  import {
+    getEngine,
+    getCurrentGeneratorUrl,
+    setCurrentGeneratorUrl,
+  } from "$lib/audio/engineSingleton";
   import { SliderAnimator, type AnimMode } from "$lib/audio/animator";
   import { FadeTimer } from "$lib/timers/fadeTimer";
   import { MeditationBell } from "$lib/timers/bell";
   import { parseGenerator, buildStemUrls, type GeneratorMeta } from "$lib/mynoise/parser";
-  import { fetchPage, fetchBytes } from "$lib/tauri";
+  import { fetchPage } from "$lib/tauri";
   import { t } from "$lib/i18n";
   import { bands, currentGenerator, favourites, ieqCurve, ieqMode, customPresets } from "$lib/store/generator";
   import { settings } from "$lib/store/settings";
   import { bindShortcuts } from "$lib/shortcuts";
   import EqRack from "./EqRack.svelte";
   import ControlBar from "./ControlBar.svelte";
-  import SideDrawer from "./SideDrawer.svelte";
+  import Sheet from "./Sheet.svelte";
   import PresetPanel from "./PresetPanel.svelte";
   import StereoPanel from "./StereoPanel.svelte";
   import TapePanel from "./TapePanel.svelte";
@@ -65,22 +70,29 @@
       : $ieqCurve.map((v) => v * ($ieqMode === "balanced" ? 0.5 : 1));
 
   async function load(url: string): Promise<void> {
-    loading = true;
     errorMsg = "";
-    loadedCount = 0;
     try {
-      if (!engine) {
-        engine = new NoiseEngine({ fetchBytes });
-        engine.setMasterVolume($settings.masterVolume);
-        masterVol = $settings.masterVolume;
+      // Always use the shared engine — never destroy it on view change.
+      engine = getEngine();
+      engine.setMasterVolume($settings.masterVolume);
+      masterVol = $settings.masterVolume;
+
+      // Fast path: the same generator is already decoded & playing.
+      // Simply repaint the UI from the live state, no fetch.
+      if (getCurrentGeneratorUrl() === url && engine.state !== "idle") {
+        const m = await parseGenerator(url, { fetch: fetchPage });
+        meta = m;
+        currentGenerator.set(m);
+        playing = engine.state === "playing";
+        loading = false;
+        return;
       }
-      engine.addEventListener("load:progress", (e) => {
-        const { loaded } = (e as CustomEvent<{ loaded: number; total: number }>).detail;
-        loadedCount = loaded;
-      });
-      engine.addEventListener("load:error", (e) => {
-        errorMsg = (e as CustomEvent<string>).detail;
-      });
+
+      loading = true;
+      loadedCount = 0;
+
+      engine.addEventListener("load:progress", onLoadProgress);
+      engine.addEventListener("load:error", onLoadError);
 
       const m = await parseGenerator(url, { fetch: fetchPage });
       meta = m;
@@ -96,6 +108,7 @@
       })();
       const stems = buildStemUrls(m, preferOgg);
       await engine.load(m, stems);
+      setCurrentGeneratorUrl(url);
 
       // Apply initial values: URL-encoded → preset → default.
       const initial = m.initialValues ?? m.presets[0]?.values ?? new Array(10).fill(0.3);
@@ -127,6 +140,14 @@
     }
   }
 
+  function onLoadProgress(e: Event) {
+    const { loaded } = (e as CustomEvent<{ loaded: number; total: number }>).detail;
+    loadedCount = loaded;
+  }
+  function onLoadError(e: Event) {
+    errorMsg = (e as CustomEvent<string>).detail;
+  }
+
   function setBand(index: number, value: number): void {
     bands.update((cur) => {
       const next = [...cur];
@@ -156,10 +177,13 @@
     for (let i = 0; i < 10; i++) engine?.setLevel(i, v[i]);
   }
 
-  function adjustVol(delta: number) {
-    masterVol = Math.min(1, Math.max(0, masterVol + delta));
+  function setVolume(v: number) {
+    masterVol = Math.min(1, Math.max(0, v));
     engine?.setMasterVolume(masterVol);
     settings.update((s) => ({ ...s, masterVolume: masterVol }));
+  }
+  function adjustVol(delta: number) {
+    setVolume(masterVol + delta);
   }
 
   function applyPreset(preset: { values: number[] }) {
@@ -326,7 +350,11 @@
     animator?.stop();
     fadeTimer?.cancel();
     bell?.cancel();
-    engine?.destroy();
+    // Do NOT destroy the engine — it's the process-wide singleton and
+    // keeps playing while the user navigates away. We simply detach
+    // our listeners so stale UI doesn't receive them.
+    engine?.removeEventListener("load:progress", onLoadProgress);
+    engine?.removeEventListener("load:error", onLoadError);
   });
 </script>
 
@@ -376,20 +404,25 @@
       {timerActive}
       {bellActive}
       {activePanel}
+      volume={masterVol}
       on:action={(e) => {
         if (e.detail === "play") togglePlay();
         else if (e.detail === "reset") reset();
-        else if (e.detail === "volUp") adjustVol(0.08);
-        else if (e.detail === "volDown") adjustVol(-0.08);
         else if (e.detail === "animation") toggleAnim();
         else if (e.detail === "timer") openTimer();
         else if (e.detail === "bell") openBell();
       }}
+      on:volume={(e) => setVolume(e.detail)}
       on:panel={(e) => { activePanel = activePanel === e.detail ? null : e.detail; }}
     />
   </div>
 
-  <SideDrawer open={activePanel !== null}>
+  <Sheet
+    open={activePanel !== null}
+    side="bottom"
+    size={360}
+    on:close={() => (activePanel = null)}
+  >
     {#if activePanel === "presets" && meta}
       <PresetPanel {meta} currentValues={$bands} on:apply={(e) => applyPreset(e.detail)} />
     {:else if activePanel === "stereo"}
@@ -443,7 +476,7 @@
     {:else if activePanel === "ieq"}
       <IeqPanel />
     {/if}
-  </SideDrawer>
+  </Sheet>
 
   <TimerDialog
     open={timerOpen}
