@@ -57,10 +57,17 @@ export interface AudioStemUrls {
 }
 
 /** Pull the short-code by finding the first `/Data/{CODE}/` occurrence
-    that points to a stem file. */
+    in the page. myNoise references stems as `Data/RAIN/0a` (no extension —
+    the site appends `.mp3` / `.ogg` at runtime), and the same `{CODE}` also
+    appears in album-art and background URLs like `/Data/RAIN/album@128.jpg`.
+    We accept either so the parser works across all 124 generators. */
 export function extractShortcode(html: string): string | null {
-  const m = html.match(/\/Data\/([A-Z0-9_-]+)\/[0-9][ab]\.(?:mp3|ogg|webm)/);
-  return m ? m[1] : null;
+  // 1. Prefer a direct stem reference (most authoritative).
+  const stemMatch = html.match(/Data\/([A-Z0-9_-]+)\/[0-9][ab](?:\.(?:mp3|ogg|webm))?/);
+  if (stemMatch) return stemMatch[1];
+  // 2. Fall back to any `/Data/{CODE}/` asset path (album art, bg, etc).
+  const anyMatch = html.match(/\/Data\/([A-Z0-9_-]{2,})\/[A-Za-z0-9@._-]+/);
+  return anyMatch ? anyMatch[1] : null;
 }
 
 /** Parse `var stretch=[2.1,1.6,...]` (10 floats). */
