@@ -1,9 +1,77 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager,
+    AppHandle, Emitter, Manager, State,
 };
+
+/// Directories the frontend is allowed to read/write/clear. Seeded with
+/// the default app-data cache folder on startup and extended by the
+/// user via `register_cache_dir` whenever they pick a custom folder via
+/// the Tauri dialog. No other paths are ever touched.
+#[derive(Default)]
+struct AllowedRoots(Mutex<HashSet<PathBuf>>);
+
+fn canonicalize_or_self(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// Verify `requested` lives inside one of the roots registered in
+/// `AllowedRoots`. Canonicalises both sides so `..` / symlink tricks
+/// can't escape the registered prefix.
+fn ensure_inside_roots(roots: &State<'_, AllowedRoots>, requested: &Path) -> Result<PathBuf, String> {
+    let canon = canonicalize_or_self(requested);
+    let guard = roots.0.lock().map_err(|_| "allowed-roots poisoned".to_string())?;
+    for root in guard.iter() {
+        let root_canon = canonicalize_or_self(root);
+        if canon.starts_with(&root_canon) {
+            return Ok(canon);
+        }
+    }
+    Err(format!(
+        "path {} is outside the registered cache roots",
+        canon.display()
+    ))
+}
+
+/// Verify that `requested` is a descendant of a registered root *before*
+/// creating any directories for it. Works on a path whose tail may not
+/// yet exist: walks up from `requested` to the first ancestor that does
+/// exist, canonicalises it, and confirms the ancestor lies inside a
+/// registered root. Used by `write_cache_file` so a malicious / buggy
+/// caller cannot force `std::fs::create_dir_all` to materialise empty
+/// directories outside the cache sandbox before the full-path check
+/// rejects the write.
+fn ensure_parent_inside_roots(
+    roots: &State<'_, AllowedRoots>,
+    requested: &Path,
+) -> Result<(), String> {
+    let mut probe: &Path = requested;
+    let existing = loop {
+        if probe.exists() {
+            break probe;
+        }
+        match probe.parent() {
+            Some(p) if !p.as_os_str().is_empty() => probe = p,
+            _ => return Err("path has no existing ancestor".to_string()),
+        }
+    };
+    let canon = canonicalize_or_self(existing);
+    let guard = roots.0.lock().map_err(|_| "allowed-roots poisoned".to_string())?;
+    for root in guard.iter() {
+        let root_canon = canonicalize_or_self(root);
+        if canon.starts_with(&root_canon) {
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "path {} is outside the registered cache roots",
+        canon.display()
+    ))
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 struct PageResult {
@@ -20,7 +88,7 @@ async fn fetch_page(url: String) -> Result<PageResult, String> {
     let client = reqwest::Client::builder()
         .user_agent(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
-             (KHTML, like Gecko) Chrome/125.0 Safari/537.36 myNoisePlayer/0.1",
+             (KHTML, like Gecko) Chrome/125.0 Safari/537.36 myNoisePlayer/0.2",
         )
         .build()
         .map_err(|e| e.to_string())?;
@@ -45,6 +113,198 @@ async fn fetch_audio(url: String) -> Result<Vec<u8>, String> {
     }
     let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
     Ok(bytes.to_vec())
+}
+
+/// Resolve the default permanent-cache folder (%APPDATA%/mynoise-player/cache)
+/// and register it as an allowed root.
+#[tauri::command]
+fn default_cache_dir(app: AppHandle, roots: State<'_, AllowedRoots>) -> Result<String, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("cache");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    roots
+        .0
+        .lock()
+        .map_err(|_| "allowed-roots poisoned".to_string())?
+        .insert(canonicalize_or_self(&dir));
+    Ok(dir.to_string_lossy().to_string())
+}
+
+/// Register a user-picked folder as an allowed cache root. Must be
+/// called before any read/write/clear against that folder — the
+/// frontend invokes this right after the directory-picker dialog
+/// returns.
+#[tauri::command]
+fn register_cache_dir(path: String, roots: State<'_, AllowedRoots>) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    std::fs::create_dir_all(&p).map_err(|e| e.to_string())?;
+    roots
+        .0
+        .lock()
+        .map_err(|_| "allowed-roots poisoned".to_string())?
+        .insert(canonicalize_or_self(&p));
+    Ok(())
+}
+
+/// Write a single cached stem to disk. The path must live under one of
+/// the roots registered via `default_cache_dir` or `register_cache_dir`
+/// — otherwise the command fails without touching the filesystem.
+#[tauri::command]
+async fn write_cache_file(
+    path: String,
+    bytes: Vec<u8>,
+    roots: State<'_, AllowedRoots>,
+) -> Result<(), String> {
+    let requested = PathBuf::from(&path);
+    // Validate the *existing* ancestor against the roots first — that
+    // way a caller that names a path outside the sandbox can never
+    // make us `create_dir_all` bogus directories on their behalf.
+    ensure_parent_inside_roots(&roots, &requested)?;
+    if let Some(parent) = requested.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    // After materialising the directory tree, re-run the stricter check
+    // on the full canonicalised path — symlinks / concurrent rename
+    // attacks cannot have turned a validated parent into an escape.
+    ensure_inside_roots(&roots, &requested)?;
+    tokio::fs::write(&requested, &bytes)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn read_cache_file(
+    path: String,
+    roots: State<'_, AllowedRoots>,
+) -> Result<Vec<u8>, String> {
+    let requested = PathBuf::from(&path);
+    ensure_inside_roots(&roots, &requested)?;
+    tokio::fs::read(&requested).await.map_err(|e| e.to_string())
+}
+
+/// Recursive `du` on the cache directory — only called by Settings UI.
+/// Refuses any path that isn't a registered cache root.
+#[tauri::command]
+fn cache_dir_size(path: String, roots: State<'_, AllowedRoots>) -> Result<u64, String> {
+    fn walk(p: &Path) -> u64 {
+        let mut total = 0;
+        let Ok(rd) = std::fs::read_dir(p) else {
+            return 0;
+        };
+        for entry in rd.flatten() {
+            let Ok(m) = entry.metadata() else { continue };
+            if m.is_file() {
+                total += m.len();
+            } else if m.is_dir() {
+                total += walk(&entry.path());
+            }
+        }
+        total
+    }
+    let p = PathBuf::from(&path);
+    if !p.exists() {
+        return Ok(0);
+    }
+    ensure_inside_roots(&roots, &p)?;
+    Ok(walk(&p))
+}
+
+/// Clear cached stems under `path`. Honours `scope`:
+///   * `"all"`           — wipe every file in the cache root.
+///   * `"nonFavourite"`  — keep every file whose sanitised name contains
+///     any token from `keep_shortcodes` (frontend passes the shortcodes
+///     of the user's favourite generators), delete the rest.
+/// `keep_shortcodes` may be empty for `"all"` scope. The previous
+/// implementation accepted `_scope` unused, which silently deleted
+/// favourites when the UI requested the "non-favourite" sweep.
+#[tauri::command]
+fn cache_dir_clear(
+    path: String,
+    scope: String,
+    keep_shortcodes: Option<Vec<String>>,
+    roots: State<'_, AllowedRoots>,
+) -> Result<u64, String> {
+    let p = PathBuf::from(&path);
+    if !p.exists() {
+        return Ok(0);
+    }
+    ensure_inside_roots(&roots, &p)?;
+    let before = walk_size(&p);
+    let keep: Vec<String> = keep_shortcodes
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect();
+    if let Ok(rd) = std::fs::read_dir(&p) {
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            // Stem filenames are produced by the frontend `sanitise()`
+            // helper — URLs like `https://mynoise.net/Data/RAIN/0a.ogg`
+            // become `https___mynoise_net_Data_RAIN_0a_ogg`. Shortcode
+            // is delimited by underscores, so `_SHORTCODE_` is an
+            // unambiguous match.
+            let keep_this = scope == "nonFavourite"
+                && keep.iter().any(|sc| name.contains(&format!("_{sc}_")));
+            if keep_this {
+                continue;
+            }
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    Ok(before)
+}
+
+fn walk_size(p: &Path) -> u64 {
+    let mut total = 0;
+    let Ok(rd) = std::fs::read_dir(p) else {
+        return 0;
+    };
+    for entry in rd.flatten() {
+        let Ok(m) = entry.metadata() else { continue };
+        if m.is_file() {
+            total += m.len();
+        } else if m.is_dir() {
+            total += walk_size(&entry.path());
+        }
+    }
+    total
+}
+
+/// Open the given folder in the user's default file manager. Only the
+/// registered cache roots are allowed — we'd rather refuse than turn
+/// this into a generic "open arbitrary path" command.
+#[tauri::command]
+fn open_folder(path: String, roots: State<'_, AllowedRoots>) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    ensure_inside_roots(&roots, &p)?;
+    open::that(&p).map_err(|e| e.to_string())
+}
+
+/// Ask DWM to round the OS window's corners so the CSS squircle on
+/// `#app` aligns with the real window geometry. Win 11 only — on older
+/// Windows the DWM attribute is silently ignored.
+#[cfg(windows)]
+fn apply_win11_round(w: &tauri::WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    };
+
+    let Ok(handle) = w.hwnd() else { return };
+    let hwnd = HWND(handle.0 as _);
+    let pref = DWMWCP_ROUND;
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &pref as *const _ as *const _,
+            std::mem::size_of_val(&pref) as u32,
+        );
+    }
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -101,11 +361,43 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_store::Builder::default().build())
-        .invoke_handler(tauri::generate_handler![fetch_page, fetch_audio])
+        .manage(AllowedRoots::default())
+        .invoke_handler(tauri::generate_handler![
+            fetch_page,
+            fetch_audio,
+            default_cache_dir,
+            register_cache_dir,
+            write_cache_file,
+            read_cache_file,
+            cache_dir_size,
+            cache_dir_clear,
+            open_folder,
+        ])
         .setup(|app| {
             let handle = app.handle().clone();
             if let Err(e) = build_tray(&handle) {
                 eprintln!("tray init failed: {e}");
+            }
+            // Seed the allowed-roots set with the default cache dir so
+            // the frontend doesn't need to call `default_cache_dir`
+            // before the first read/write under it.
+            if let Ok(data_dir) = app.path().app_data_dir() {
+                let dir = data_dir.join("cache");
+                if std::fs::create_dir_all(&dir).is_ok() {
+                    if let Ok(state) = app.try_state::<AllowedRoots>().ok_or(()) {
+                        if let Ok(mut s) = state.0.lock() {
+                            s.insert(canonicalize_or_self(&dir));
+                        }
+                    }
+                }
+            }
+            // Ask DWM to round the *OS* window corners (Win 11+). Without
+            // this, `decorations: false` + CSS `border-radius` leaves the
+            // DWM shadow rectangular and the user perceives "sharp" edges
+            // around the app. No-op on macOS / Linux / Win 10.
+            #[cfg(windows)]
+            if let Some(w) = app.get_webview_window("main") {
+                apply_win11_round(&w);
             }
             Ok(())
         })

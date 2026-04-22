@@ -1,18 +1,45 @@
 <script lang="ts">
-  /** Background image layer with a smooth Ken-Burns drift and a soft
-      vignette on top so foreground glass always has enough contrast. */
+  /**
+   * Full-bleed background layer.
+   *
+   * In Player mode the image fills the whole viewport without any zoom
+   * animation — a slowly drifting photo is distracting when the user is
+   * trying to settle into the sound. We only fade the bottom strip to
+   * black so the transport controls and the Liquid Glass panels have a
+   * readable backdrop. The top is left untouched so the sky/landscape
+   * meets the titlebar cleanly.
+   *
+   * In Library mode the image is blurred (via the `blur` prop) and we
+   * add a light vignette to push the content forward.
+   */
   export let src: string;
   export let custom: string | null = null;
   export let blur = 0;
+  /** "player" — no ken-burns, bottom fade only; "library" — vignette. */
+  export let bleed: "player" | "library" = "player";
+  /** Opt-in cinematic treatment: contrast/saturate/hue grade + bloom
+   *  pass. Off by default. Matches the Settings > Background toggle. */
+  export let postProcess = false;
 
   $: shown = custom ?? src;
 </script>
 
-<div class="bg" style:--bg-blur={`${blur}px`}>
-  {#key shown}
-    <img class="bg-img" src={shown} alt="" />
-  {/key}
-  <div class="vignette"></div>
+<div
+  class="bg"
+  class:mode-player={bleed === "player"}
+  class:mode-library={bleed === "library"}
+  class:post={postProcess}
+  style:--bg-blur={`${blur}px`}
+>
+  {#if shown}
+    {#key shown}
+      <img class="bg-img base" src={shown} alt="" />
+      {#if postProcess}
+        <img class="bg-img bloom" src={shown} alt="" aria-hidden="true" />
+      {/if}
+    {/key}
+  {/if}
+  <div class="scrim"></div>
 </div>
 
 <style>
@@ -25,48 +52,65 @@
   }
   .bg-img {
     position: absolute;
-    inset: -5%;
-    width: 110%;
-    height: 110%;
+    inset: 0;
+    width: 100%;
+    height: 100%;
     object-fit: cover;
+    object-position: center;
     filter: blur(var(--bg-blur, 0)) saturate(108%);
-    animation: drift 80s var(--spring-soft) both infinite alternate;
-    transition: opacity 0.8s ease;
-    will-change: transform;
+    transition: opacity 0.8s ease, filter 0.6s var(--spring-soft);
+    will-change: filter;
   }
-  @keyframes drift {
-    from {
-      transform: scale(1.02) translate3d(-1%, -1%, 0);
-    }
-    to {
-      transform: scale(1.08) translate3d(1.2%, 1.4%, 0);
-    }
+  /* Cinematic grade + bloom (opt-in via Settings > Background). */
+  .bg.post .base {
+    filter: blur(var(--bg-blur, 0)) contrast(1.22) saturate(1.25) hue-rotate(-12deg);
   }
-  .vignette {
+  .bg.post .bloom {
+    filter: blur(calc(var(--bg-blur, 0) + 22px)) brightness(1.55) contrast(2)
+      saturate(1.12);
+    mix-blend-mode: screen;
+    opacity: 0.5;
+    pointer-events: none;
+  }
+
+  .mode-player .scrim {
     position: absolute;
     inset: 0;
-    background:
-      radial-gradient(
-        150% 90% at 50% 0%,
-        rgba(0, 0, 0, 0) 0%,
-        rgba(0, 0, 0, 0.35) 60%,
-        rgba(0, 0, 0, 0.72) 100%
-      ),
-      linear-gradient(
-        180deg,
-        rgba(0, 0, 0, 0.15) 0%,
-        rgba(0, 0, 0, 0) 30%,
-        rgba(0, 0, 0, 0) 65%,
-        rgba(0, 0, 0, 0.55) 100%
-      );
+    /* Only a soft bottom fade — nothing on top to keep the horizon free. */
+    background: linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0) 0%,
+      rgba(0, 0, 0, 0) 55%,
+      rgba(0, 0, 0, 0.45) 85%,
+      rgba(0, 0, 0, 0.78) 100%
+    );
   }
-  [data-theme="light"] .vignette {
-    background:
-      radial-gradient(
-        150% 90% at 50% 0%,
-        rgba(255, 255, 255, 0.05) 0%,
-        rgba(255, 255, 255, 0.15) 60%,
-        rgba(255, 255, 255, 0.45) 100%
-      );
+  /* Library mode — only a bottom veil so cards near the floor stay
+     readable. NO top darkening per user direction. */
+  .mode-library .scrim {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0) 0%,
+      rgba(0, 0, 0, 0) 62%,
+      rgba(0, 0, 0, 0.48) 100%
+    );
+  }
+  [data-theme="light"] .mode-library .scrim {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 255, 255, 0) 65%,
+      rgba(255, 255, 255, 0.4) 100%
+    );
+  }
+  [data-theme="light"] .mode-player .scrim {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 255, 255, 0) 60%,
+      rgba(255, 255, 255, 0.4) 100%
+    );
   }
 </style>

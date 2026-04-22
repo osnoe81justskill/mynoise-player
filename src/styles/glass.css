@@ -4,9 +4,10 @@
 .glass {
   position: relative;
   background: rgba(255, 255, 255, var(--glass-alpha));
+  background-blend-mode: luminosity;
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  mix-blend-mode: luminosity;
+  border: none;
   border-radius: var(--r-lg);
   box-shadow:
     inset 0 1px 1px var(--glass-inner-highlight),
@@ -16,19 +17,23 @@
   isolation: isolate;
 }
 
-/* Shiny glass border — gradient stroke using mask-composite. */
+/* Shiny top-and-bottom gradient stroke — the "droplet on glass" look.
+   Vertical fade (top+bottom bright, middle faded) matches the reference
+   snippet and reads more like real light on a tilted surface. */
 .glass::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1px;
+  padding: 1.4px;
   background: linear-gradient(
-    135deg,
-    var(--glass-border-strong) 0%,
-    var(--glass-border) 30%,
+    180deg,
+    rgba(255, 255, 255, 0.45) 0%,
+    rgba(255, 255, 255, 0.15) 20%,
+    rgba(255, 255, 255, 0) 40%,
     rgba(255, 255, 255, 0) 60%,
-    var(--glass-border) 100%
+    rgba(255, 255, 255, 0.15) 80%,
+    rgba(255, 255, 255, 0.45) 100%
   );
   -webkit-mask:
     linear-gradient(#000, #000) content-box,
@@ -50,7 +55,7 @@
   border-radius: inherit;
   background: radial-gradient(
     120% 80% at 50% -20%,
-    rgba(255, 255, 255, 0.18),
+    rgba(255, 255, 255, 0.16),
     rgba(255, 255, 255, 0) 60%
   );
   pointer-events: none;
@@ -64,10 +69,224 @@
   box-shadow: inset 0 1px 0 var(--glass-border);
 }
 
-/* Squircle — better iOS look than plain border-radius on large surfaces.
-   Using a background-mask trick so the shape stays perfectly round on any size. */
+/* Adaptive Liquid Glass.
+ *
+ * A frosted pill that renders as a thin transparent glass surface and
+ * relies on `mix-blend-mode: difference` on its descendant text/icons
+ * to stay maximally readable against *any* backdrop — bright, dark,
+ * rainbow, or an aurora — without any drop shadow or hard outline.
+ *
+ * How it reads:
+ *  - Over a white wall the icons become black.
+ *  - Over a black wall they stay white.
+ *  - Over a saturated colour they become the complement.
+ *
+ * The pill itself is almost invisible on dark scenes (as intended —
+ * Liquid Glass should feel weightless) and subtly brightens on bright
+ * scenes thanks to the saturate boost, which is where it's most
+ * needed to separate the control from the backdrop.
+ *
+ * Do NOT add `isolation: isolate` here — difference blend has to reach
+ * through to the page background, not just the pill's own paint. */
+.glass-adapt {
+  position: relative;
+  background: rgba(255, 255, 255, calc(var(--glass-alpha) * 2));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+}
+/* Children auto-invert against whatever is behind the pill. Use on
+ * icons and short text (titles, mute dots, etc). Add `.no-adapt` on a
+ * child to opt it back out. */
+.glass-adapt > :not(.no-adapt) {
+  mix-blend-mode: difference;
+  color: #fff;
+}
+
+/* Ghost adaptive — no frost pill, just the auto-invert behaviour for
+ * bare icons (titlebar window controls, transport icons, etc). The
+ * element itself blends with the backdrop via difference, so a white
+ * icon reads black on white, white on black, complement on colour. */
+.glass-adapt-ghost {
+  mix-blend-mode: difference;
+  color: #fff;
+}
+
+/* ─── User-selectable button appearance (Settings → Стиль кнопок) ────
+ * Writes data-glass-buttons on <html>. Each mode rewrites how the
+ * adaptive primitives render so the user can pick the trade-off
+ * between "quiet and weightless" and "always visibly bordered". */
+
+/* Adaptive (default) — primitives keep their design above. */
+[data-glass-buttons="auto"] .glass-adapt-ghost {
+  mix-blend-mode: difference;
+}
+
+/* Frosted — always-visible frost pill even for ghost buttons, so
+ * transport/titlebar icons sit on their own clear surface without
+ * needing the backdrop to do the work. Blend stays on the icon, the
+ * pill itself is a normal layer. */
+[data-glass-buttons="frost"] .glass-adapt,
+[data-glass-buttons="frost"] .glass-adapt-ghost {
+  background: rgba(255, 255, 255, calc(var(--glass-alpha) * 3));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  padding: 4px 8px;
+  mix-blend-mode: normal;
+}
+[data-glass-buttons="frost"] .glass-adapt > :not(.no-adapt),
+[data-glass-buttons="frost"] .glass-adapt-ghost {
+  color: #fff;
+}
+
+/* Dense — opaque dark pill (Control Center look). Icon is plain
+ * white, no blend. Guaranteed contrast over any backdrop at the cost
+ * of the "weightless" feel. */
+[data-glass-buttons="dense"] .glass-adapt,
+[data-glass-buttons="dense"] .glass-adapt-ghost {
+  background: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  padding: 4px 8px;
+  mix-blend-mode: normal;
+  color: #fff;
+}
+[data-glass-buttons="dense"] .glass-adapt > :not(.no-adapt),
+[data-glass-buttons="dense"] .glass-adapt-ghost {
+  mix-blend-mode: normal;
+  color: #fff;
+}
+
+/* ─── Density (Settings → Плотность) ─────────────────────────────
+ * Tightens or loosens padding/font-size on tab pills + titlebar
+ * buttons. Writes data-density on <html>. */
+[data-density="compact"] .glass-adapt,
+[data-density="compact"] .glass-adapt-ghost {
+  font-size: 10.5px;
+}
+
+/* ─── "Pump" Liquid Glass (Settings → opt-in per element type) ───
+ *
+ * These rules transplant the full play/pause transport-button look
+ * (`.gbtn`) onto other element families — ControlBar panel tabs,
+ * titlebar window controls, the rail Library button, and the grip
+ * drag-pill on sheets. Each surface turns into an independent frost
+ * squircle with an inner highlight + droplet rim + shadow-lift, so
+ * the glass genuinely "выпирает" the way it does on the central
+ * button.
+ *
+ * Every family is gated by its own [data-pump-<family>="true"]
+ * attribute on <html>, written by applySettingsToRoot, so the user
+ * can enable them independently from Settings and avoid visual
+ * overload.
+ *
+ * A shared set of declarations keeps the look identical across the
+ * four surfaces. mix-blend difference is disabled so the new frost
+ * pill is rendered as a real object instead of an inverted
+ * transparency. */
+
+[data-pump-tabs="true"] .tab,
+[data-pump-titlebar="true"] .tbtn,
+[data-pump-rail="true"] .rbtn,
+[data-pump-grip="true"] .grip {
+  background: rgba(255, 255, 255, calc(var(--glass-alpha) * 2));
+  backdrop-filter: blur(calc(var(--glass-blur) / 2)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) / 2)) saturate(var(--glass-saturation));
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 6px 16px rgba(0, 0, 0, 0.28);
+  mix-blend-mode: normal;
+  color: var(--fg);
+}
+
+[data-pump-tabs="true"] .tab > *,
+[data-pump-titlebar="true"] .tbtn > *,
+[data-pump-rail="true"] .rbtn > *,
+[data-pump-grip="true"] .grip > * {
+  mix-blend-mode: normal;
+  color: inherit;
+}
+
+/* Per-family shape overrides. Tabs stay pill-shaped (their width
+   already varies with the label); titlebar squares stay squircle;
+   rail circle stays round; grip keeps its flat pill. */
+[data-pump-tabs="true"] .tab {
+  border-radius: var(--r-pill);
+  padding: 6px 13px;
+}
+[data-pump-titlebar="true"] .tbtn {
+  border-radius: 9px;
+}
+[data-pump-rail="true"] .rbtn {
+  border-radius: 999px;
+}
+[data-pump-grip="true"] .grip {
+  padding: 6px 10px;
+  border-radius: 999px;
+  opacity: 1;
+}
+
+/* Hover + active reuse the same pressed-in highlight as .gbtn so
+   the interaction language is consistent everywhere. */
+[data-pump-tabs="true"] .tab:hover,
+[data-pump-titlebar="true"] .tbtn:hover,
+[data-pump-rail="true"] .rbtn:hover,
+[data-pump-grip="true"] .grip:hover {
+  background: rgba(255, 255, 255, 0.12);
+  transform: translateY(-1px) scale(1.02);
+}
+[data-pump-tabs="true"] .tab.active,
+[data-pump-titlebar="true"] .tbtn.active,
+[data-pump-rail="true"] .rbtn.active {
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 6px 16px rgba(0, 0, 0, 0.28);
+}
+
+/* Squircle — better iOS look than plain border-radius on large surfaces. */
 .squircle {
   border-radius: 30% / 25%;
+}
+
+/* Grip marker used on panel edges + titlebar.
+   Three vertical stacked dots (or rotated for horizontal handles).
+   Uses mix-blend-mode:overlay so it picks up the background luminosity. */
+.grip {
+  --grip-dot: 4.5px;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 6px;
+  border-radius: 999px;
+  opacity: 0.55;
+  transition:
+    opacity 0.35s var(--spring-soft),
+    transform 0.35s var(--spring);
+}
+.grip i {
+  width: var(--grip-dot);
+  height: var(--grip-dot);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.45);
+  mix-blend-mode: overlay;
+  transition: transform 0.35s var(--spring);
+}
+.grip.horizontal i:nth-child(odd) {
+  transform: translateY(-1px);
+}
+.grip:hover {
+  opacity: 1;
+  transform: scale(1.08);
 }
 
 /* Buttons + interactive feedback. */
@@ -106,16 +325,13 @@
   transition-duration: 0.12s;
 }
 
+/* Active = quiet glass. No accent glow, no coloured halo — just a
+   slightly brighter frosted surface with a crisp hairline rim. */
 .gbtn[data-active="true"] {
-  background: linear-gradient(
-    135deg,
-    color-mix(in oklab, var(--accent) 55%, transparent),
-    color-mix(in oklab, var(--accent-hot) 40%, transparent)
-  );
+  background: rgba(255, 255, 255, 0.12);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.5),
-    0 0 0 1px color-mix(in oklab, var(--accent) 70%, transparent),
-    0 8px 22px color-mix(in oklab, var(--accent) 35%, transparent);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
 .gbtn.lg {

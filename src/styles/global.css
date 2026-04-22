@@ -26,9 +26,52 @@ body,
 }
 
 body {
-  /* When window is transparent (Tauri decorations off) the WebView
-     renders onto a real alpha background — fine on Windows/macOS. */
   background: transparent;
+}
+
+/* Frameless rounded window. The Tauri webview is transparent, so we
+   mask the root with a squircle radius; DWM shadow handles depth on
+   Win 11 via DwmSetWindowAttribute, CSS box-shadow handles it
+   everywhere else. `contain: layout paint` turns #app into a containing
+   block so descendant `position: fixed` layers (e.g. <BgLayer>) are
+   clipped to the rounded rectangle instead of escaping past the
+   corners. `isolation` locks the app into its own stacking context. */
+#app {
+  position: relative;
+  border-radius: var(--r-window);
+  overflow: hidden;
+  /* Belt-and-suspenders clipping: `overflow: hidden + border-radius`
+     alone doesn't always clip compositor-promoted children (anything
+     with `backdrop-filter`, `transform`, `will-change`…), which leaves
+     faint straight-line seams hugging the rounded edge. `clip-path`
+     forces the GPU compositor to honour the squircle for every layer
+     underneath, and the mask covers the one renderer path where
+     clip-path is still ignored. */
+  clip-path: inset(0 round var(--r-window));
+  -webkit-mask-image: radial-gradient(#000, #000);
+          mask-image: radial-gradient(#000, #000);
+  isolation: isolate;
+  /* No inset 1-px rim. An earlier
+       `box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05)`
+     drew a faint hairline that followed the entire clip — on a
+     frameless, rounded window that read as "the window is actually
+     rectangular and this is its border". The only inset shadow we
+     keep is the tiny top highlight that gives Liquid Glass surfaces
+     their upper sheen; it doesn't trace the corners. */
+  box-shadow: 0 2px 0 rgba(255, 255, 255, 0.04) inset;
+}
+
+/* External drop shadow lives on body, OUTSIDE the clip, so it spreads
+   as a rounded halo without bleeding inside the app surface or
+   getting squared off by the clip. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  border-radius: var(--r-window);
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  z-index: -1;
 }
 
 input,

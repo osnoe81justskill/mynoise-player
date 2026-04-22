@@ -15,12 +15,17 @@ export interface AnimatorInit {
 
 export interface AnimatorConfig {
   mode: AnimMode;
-  /** 1 (slow) .. 8 (fast). Controls pick-new-target frequency. */
+  /** 0.1 (glacially slow) .. 20 (frenetic). Controls pick-new-target
+   *  frequency and per-frame smoothing. Floating-point so the numeric
+   *  input in the UI can hit any value precisely. */
   speed: number;
   /** 10 floats: lower bound profile. */
   low: number[];
   /** 10 floats: upper bound profile. */
   high: number[];
+  /** Bands that are switched off. They stay at 0 and are never chosen
+   *  as an "active" target in Solo/Duo/Trio/Quad modes. */
+  muted?: boolean[];
 }
 
 export class SliderAnimator {
@@ -32,6 +37,7 @@ export class SliderAnimator {
     speed: 2,
     low: new Array(10).fill(0),
     high: new Array(10).fill(0.5),
+    muted: new Array(10).fill(false),
   };
   private readonly setLevel: AnimatorInit["setLevel"];
   private readonly getLevel: AnimatorInit["getLevel"];
@@ -62,14 +68,20 @@ export class SliderAnimator {
   }
 
   private baseIntervalMs(): number {
-    // Speed 1..8 → 12s..1.5s between target changes.
-    const s = clamp(this.cfg.speed, 1, 8);
-    return 12000 / Math.pow(1.35, s);
+    // Speed is a floating-point dial in [0.1 .. 20].
+    // At ×1 a full target-change cycle lands around ~11 minutes
+    // (900 000 / 1.35 ≈ 666 s) — genuinely meditative, drifting so
+    // slowly the listener forgets the bars are moving at all. The
+    // exponential 1.35-base curve keeps myNoise's feel; the extra
+    // 10× absolute stretch vs v0.2.1 is what the user asked for.
+    const s = clamp(this.cfg.speed, 0.1, 20);
+    return 900000 / Math.pow(1.35, s);
   }
 
   private pickNewTargets(): void {
     const n = 10;
-    const { mode, low, high } = this.cfg;
+    const { mode, low, high, muted } = this.cfg;
+    const mut = muted ?? new Array(n).fill(false);
     const maxOnes =
       mode === "solo" ? 1 : mode === "duo" ? 2 : mode === "trio" ? 3 : mode === "quad" ? 4 : n;
 
@@ -88,33 +100,49 @@ export class SliderAnimator {
       }
     }
 
-    // Solo/Duo/Trio/Quad: at most N bands at high, others at low.
+    // Solo/Duo/Trio/Quad: at most N bands at high, others at low — pulled
+    // from the set of *non-muted* bands only.
     if (maxOnes < n) {
-      const order = [...Array(n).keys()].sort(() => Math.random() - 0.5);
-      const active = new Set(order.slice(0, maxOnes));
+      const available = [...Array(n).keys()].filter((i) => !mut[i]);
+      const order = available.sort(() => Math.random() - 0.5);
+      const active = new Set(order.slice(0, Math.min(maxOnes, order.length)));
       for (let i = 0; i < n; i++) {
         sampled[i] = active.has(i) ? high[i] ?? 0.5 : low[i] ?? 0;
       }
     }
 
-    for (let i = 0; i < n; i++) this.targets[i] = clamp(sampled[i], 0, 1);
+    // Muted bands are pinned to 0.
+    for (let i = 0; i < n; i++) {
+      this.targets[i] = mut[i] ? 0 : clamp(sampled[i], 0, 1);
+    }
   }
 
   private stepLoop(): void {
     if (!this.running) return;
 
     // Ease toward targets with a smoothing factor dependent on speed.
-    const k = 0.025 * this.cfg.speed;
+    // Tenth-sized vs v0.2.1 — at ×1 a bar takes ~40 s to traverse its
+    // full range, which matches the 11-minute retarget cadence.
+    const k = 0.0004 * clamp(this.cfg.speed, 0.1, 20);
+    const mut = this.cfg.muted ?? new Array(10).fill(false);
     for (let i = 0; i < 10; i++) {
+      if (mut[i]) {
+        // Muted band: snap to 0 without any gradual glide.
+        if (this.getLevel(i) !== 0) this.setLevel(i, 0);
+        continue;
+      }
       const cur = this.getLevel(i);
       const next = cur + (this.targets[i] - cur) * k;
       this.setLevel(i, next);
     }
 
-    // Every "beat" pick new targets.
-    if (Math.random() < 0.04) this.pickNewTargets();
+    // Occasionally pick new targets. Probability scales with the
+    // (now 2.5× longer) base interval.
+    const stepMs = 50;
+    const retargetProb = stepMs / this.baseIntervalMs();
+    if (Math.random() < retargetProb) this.pickNewTargets();
 
-    this.timer = window.setTimeout(() => this.stepLoop(), 50);
+    this.timer = window.setTimeout(() => this.stepLoop(), stepMs);
   }
 }
 

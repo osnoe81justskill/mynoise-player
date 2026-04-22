@@ -5,9 +5,11 @@
 
   export let enabled = false;
   export let mode: AnimMode = "soft";
-  export let speed = 2;
+  export let speed = 1;
 
   const MODES: AnimMode[] = ["soft", "hard", "solo", "duo", "trio", "quad"];
+  const SPEED_MIN = 0.1;
+  const SPEED_MAX = 20;
 
   const dispatch = createEventDispatcher<{
     enable: boolean;
@@ -18,8 +20,16 @@
   function onEnable(e: Event) {
     dispatch("enable", (e.target as HTMLInputElement).checked);
   }
-  function onSpeedInput(e: Event) {
-    dispatch("speed", parseInt((e.target as HTMLInputElement).value, 10));
+  function clampSpeed(v: number): number {
+    if (Number.isNaN(v)) return speed;
+    return Math.min(SPEED_MAX, Math.max(SPEED_MIN, v));
+  }
+  function onSpeedRange(e: Event) {
+    dispatch("speed", clampSpeed(parseFloat((e.target as HTMLInputElement).value)));
+  }
+  function onSpeedNumber(e: Event) {
+    const raw = parseFloat((e.target as HTMLInputElement).value);
+    dispatch("speed", clampSpeed(raw));
   }
 </script>
 
@@ -48,17 +58,34 @@
     {/each}
   </div>
 
-  <label class="row">
-    <span>{$t("animation.speed")}: {speed}</span>
+  <div class="row">
+    <div class="row-head">
+      <span>{$t("animation.speed")}</span>
+      <!-- Numeric field for precise control when the slider feels
+           too coarse (0.1 step, clamped to 0.1 .. 20). -->
+      <input
+        class="speed-num"
+        type="number"
+        min={SPEED_MIN}
+        max={SPEED_MAX}
+        step="0.1"
+        value={speed}
+        on:change={onSpeedNumber}
+      />
+    </div>
     <input
+      class="speed-range"
       type="range"
-      min="1"
-      max="8"
-      step="1"
+      min={SPEED_MIN}
+      max={SPEED_MAX}
+      step="0.1"
       value={speed}
-      on:input={onSpeedInput}
+      on:input={onSpeedRange}
     />
-  </label>
+    <div class="range-ticks">
+      <span>×0.1</span><span>×1</span><span>×5</span><span>×10</span><span>×20</span>
+    </div>
+  </div>
 </div>
 
 <style>
@@ -138,6 +165,41 @@
     flex-direction: column;
     gap: 6px;
     font-size: 12px;
+  }
+  .row-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .row-head span {
+    flex: 1;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-size: 10.5px;
+    color: var(--fg-dim);
+  }
+  .speed-num {
+    width: 74px;
+    padding: 4px 8px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: var(--fg);
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: var(--r-xs);
+    outline: none;
+  }
+  .speed-num:focus-visible {
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+  .range-ticks {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9.5px;
+    letter-spacing: 0.05em;
+    color: var(--fg-faint);
+    font-variant-numeric: tabular-nums;
   }
   input[type="range"] {
     width: 100%;

@@ -29,6 +29,10 @@ export type EngineState = "idle" | "loading" | "paused" | "playing";
 export interface EngineInit {
   /** Injected fetcher for stem bytes. In Tauri we use the Rust command. */
   fetchBytes: (url: string) => Promise<ArrayBuffer>;
+  /** Optional decoded-buffer provider. If present, `load()` uses this
+      (so the buffer cache can return already-decoded stems instantly)
+      instead of calling `fetchBytes` + `decodeAudioData`. */
+  loadAudioBuffer?: (url: string, ctx: AudioContext) => Promise<AudioBuffer>;
 }
 
 export class NoiseEngine extends EventTarget {
@@ -59,11 +63,13 @@ export class NoiseEngine extends EventTarget {
   private readonly SCHEDULE_INTERVAL_MS = 90;
 
   private fetchBytes: EngineInit["fetchBytes"];
+  private loadAudioBuffer: EngineInit["loadAudioBuffer"];
   private _state: EngineState = "idle";
 
   constructor(init: EngineInit) {
     super();
     this.fetchBytes = init.fetchBytes;
+    this.loadAudioBuffer = init.loadAudioBuffer;
     // Start suspended — unlocked by user gesture before playback.
     this.ctx = new AudioContext({ latencyHint: "interactive" });
     this.master = this.ctx.createGain();
@@ -105,16 +111,29 @@ export class NoiseEngine extends EventTarget {
     }
   }
 
+  /** Reset audio-shaping state (tape speed, pitch, stereo). Called
+   *  implicitly from `load` so that carrying the engine singleton across
+   *  generators never leaks playback-rate / panning from a previous
+   *  soundscape. Callers can also invoke this directly. */
+  resetPlaybackState(): void {
+    this.tapeSpeed = 1;
+    this.playbackFactor = new Array(10).fill(1);
+    this.setStereoWidth("normal");
+    this.applyPlaybackFactorsToRunning();
+  }
+
   /** Load a generator: fetch 20 stems, decode, and stash in buffers. */
   async load(meta: GeneratorMeta, urls: AudioStemUrls): Promise<void> {
     this.setState("loading");
     this.stop();
+    this.resetPlaybackState();
     this.stretch = meta.stretch.slice();
 
     const total = 20;
     let loaded = 0;
 
     const decodeOne = async (url: string): Promise<AudioBuffer> => {
+      if (this.loadAudioBuffer) return this.loadAudioBuffer(url, this.ctx);
       const bytes = await this.fetchBytes(url);
       // Web Audio decodes its own copy; buffer is detached so use slice.
       return await this.ctx.decodeAudioData(bytes.slice(0));

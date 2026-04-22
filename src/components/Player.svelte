@@ -1,18 +1,24 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
   import { NoiseEngine, type StereoWidth } from "$lib/audio/engine";
+  import {
+    getEngine,
+    getCurrentGeneratorUrl,
+    setCurrentGeneratorUrl,
+  } from "$lib/audio/engineSingleton";
+  import { setLoadingGenerator } from "$lib/audio/bufferCache";
   import { SliderAnimator, type AnimMode } from "$lib/audio/animator";
   import { FadeTimer } from "$lib/timers/fadeTimer";
   import { MeditationBell } from "$lib/timers/bell";
   import { parseGenerator, buildStemUrls, type GeneratorMeta } from "$lib/mynoise/parser";
-  import { fetchPage, fetchBytes } from "$lib/tauri";
+  import { fetchPage } from "$lib/tauri";
   import { t } from "$lib/i18n";
   import { bands, currentGenerator, favourites, ieqCurve, ieqMode, customPresets } from "$lib/store/generator";
   import { settings } from "$lib/store/settings";
   import { bindShortcuts } from "$lib/shortcuts";
   import EqRack from "./EqRack.svelte";
   import ControlBar from "./ControlBar.svelte";
-  import SideDrawer from "./SideDrawer.svelte";
+  import Sheet from "./Sheet.svelte";
   import PresetPanel from "./PresetPanel.svelte";
   import StereoPanel from "./StereoPanel.svelte";
   import TapePanel from "./TapePanel.svelte";
@@ -47,7 +53,12 @@
 
   let animEnabled = false;
   let animMode: AnimMode = "soft";
-  let animSpeed = 2;
+  /** Floating-point retarget dial, 0.1 .. 20. Default ×1 corresponds
+   *  to roughly one retarget per ~11 minutes — intentionally slow. */
+  let animSpeed = 1;
+  /** Per-band mute. A muted band is forced to 0 and is skipped by the
+      animator even while it's running. */
+  let mutedBands: boolean[] = new Array(10).fill(false);
 
   let timerOpen = false;
   let bellOpen = false;
@@ -65,26 +76,47 @@
       : $ieqCurve.map((v) => v * ($ieqMode === "balanced" ? 0.5 : 1));
 
   async function load(url: string): Promise<void> {
-    loading = true;
     errorMsg = "";
-    loadedCount = 0;
     try {
-      if (!engine) {
-        engine = new NoiseEngine({ fetchBytes });
-        engine.setMasterVolume($settings.masterVolume);
-        masterVol = $settings.masterVolume;
-      }
-      engine.addEventListener("load:progress", (e) => {
-        const { loaded } = (e as CustomEvent<{ loaded: number; total: number }>).detail;
-        loadedCount = loaded;
-      });
-      engine.addEventListener("load:error", (e) => {
-        errorMsg = (e as CustomEvent<string>).detail;
-      });
+      // Always use the shared engine — never destroy it on view change.
+      engine = getEngine();
+      engine.setMasterVolume($settings.masterVolume);
+      masterVol = $settings.masterVolume;
 
-      const m = await parseGenerator(url, { fetch: fetchPage });
+      // Fast path: the same generator is already decoded & playing.
+      // Simply repaint the UI from the live state, no fetch.
+      if (getCurrentGeneratorUrl() === url && engine.state !== "idle") {
+        const m = await parseGenerator(url, { fetch: fetchPage, audioHost: $settings.audioHost });
+        meta = m;
+        currentGenerator.set(m);
+        playing = engine.state === "playing";
+        loading = false;
+        return;
+      }
+
+      loading = true;
+      loadedCount = 0;
+
+      engine.addEventListener("load:progress", onLoadProgress);
+      engine.addEventListener("load:error", onLoadError);
+
+      // Tell the stem cache which generator's stems are about to be
+      // downloaded — drives the favouritesOnly policy decision.
+      setLoadingGenerator(url);
+
+      const m = await parseGenerator(url, { fetch: fetchPage, audioHost: $settings.audioHost });
       meta = m;
       currentGenerator.set(m);
+
+      // Reset UI-side shaping state so the rack doesn't carry values
+      // from a previous soundscape (engine.load also wipes its own
+      // tapeSpeed/playbackFactor/stereoWidth, but we still need to
+      // repaint the bound controls).
+      tapeSpeed = 1;
+      semitones = 0;
+      stereoWidth = "normal";
+      animEnabled = false;
+      animator?.stop();
 
       const preferOgg = (() => {
         try {
@@ -96,6 +128,7 @@
       })();
       const stems = buildStemUrls(m, preferOgg);
       await engine.load(m, stems);
+      setCurrentGeneratorUrl(url);
 
       // Apply initial values: URL-encoded → preset → default.
       const initial = m.initialValues ?? m.presets[0]?.values ?? new Array(10).fill(0.3);
@@ -105,7 +138,7 @@
       if (m.animation) {
         animEnabled = m.animation.enabled;
         animMode = (m.animation.mode as AnimMode) ?? "soft";
-        animSpeed = Math.min(8, Math.max(1, Math.round((m.animation.speed ?? 1) * 2)));
+        animSpeed = Math.min(20, Math.max(0.1, m.animation.speed ?? 1));
         if (animEnabled) applyAnim();
       }
       if (m.tapeSpeed && m.tapeSpeed !== 1) {
@@ -121,10 +154,20 @@
       engine.play();
       playing = true;
       loading = false;
+      setLoadingGenerator(null);
     } catch (e) {
       errorMsg = e instanceof Error ? e.message : String(e);
       loading = false;
+      setLoadingGenerator(null);
     }
+  }
+
+  function onLoadProgress(e: Event) {
+    const { loaded } = (e as CustomEvent<{ loaded: number; total: number }>).detail;
+    loadedCount = loaded;
+  }
+  function onLoadError(e: Event) {
+    errorMsg = (e as CustomEvent<string>).detail;
   }
 
   function setBand(index: number, value: number): void {
@@ -156,10 +199,13 @@
     for (let i = 0; i < 10; i++) engine?.setLevel(i, v[i]);
   }
 
-  function adjustVol(delta: number) {
-    masterVol = Math.min(1, Math.max(0, masterVol + delta));
+  function setVolume(v: number) {
+    masterVol = Math.min(1, Math.max(0, v));
     engine?.setMasterVolume(masterVol);
     settings.update((s) => ({ ...s, masterVolume: masterVol }));
+  }
+  function adjustVol(delta: number) {
+    setVolume(masterVol + delta);
   }
 
   function applyPreset(preset: { values: number[] }) {
@@ -193,6 +239,7 @@
         speed: animSpeed,
         low: new Array(10).fill(0),
         high: new Array(10).fill(0.7),
+        muted: mutedBands.slice(),
       });
     } else {
       animator.stop();
@@ -200,7 +247,20 @@
   }
 
   function updateAnimConfig() {
-    animator?.update({ mode: animMode, speed: animSpeed });
+    animator?.update({ mode: animMode, speed: animSpeed, muted: mutedBands.slice() });
+  }
+
+  function toggleMute(i: number, m: boolean) {
+    mutedBands = mutedBands.map((v, idx) => (idx === i ? m : v));
+    if (m) {
+      engine?.setLevel(i, 0);
+      bands.update((cur) => {
+        const next = [...cur];
+        next[i] = 0;
+        return next;
+      });
+    }
+    animator?.update({ muted: mutedBands.slice() });
   }
 
   function openTimer() {
@@ -284,7 +344,11 @@
         updateAnimConfig();
       },
       cycleAnimSpeed: () => {
-        animSpeed = (animSpeed % 8) + 1;
+        // Step through 0.5, 1, 2, 4, 8, 16 as coarse hotkey presets.
+        // The Animation panel exposes the full 0.1..20 range.
+        const steps = [0.5, 1, 2, 4, 8, 16];
+        const idx = steps.findIndex((v) => v >= animSpeed);
+        animSpeed = steps[(idx < 0 ? 0 : idx + 1) % steps.length];
         updateAnimConfig();
       },
       openTimer,
@@ -326,33 +390,37 @@
     animator?.stop();
     fadeTimer?.cancel();
     bell?.cancel();
-    engine?.destroy();
+    // Do NOT destroy the engine — it's the process-wide singleton and
+    // keeps playing while the user navigates away. We simply detach
+    // our listeners so stale UI doesn't receive them.
+    engine?.removeEventListener("load:progress", onLoadProgress);
+    engine?.removeEventListener("load:error", onLoadError);
   });
 </script>
 
 <div class="player">
+  <!-- Centred title; the rail already owns Library + Settings entries so
+       we drop the redundant "← Библиотека" back button. Favourite stays
+       on the right as the one generator-scoped action. -->
   <header class="top">
-    <button class="back glass" on:click={() => dispatch("back")}>
-      <Icon name="arrow-left" size={16} />
-      <span>{$t("nav.library")}</span>
-    </button>
     {#if meta}
-      <div class="title-block">
+      <div class="title-block glass-adapt">
         <div class="title">{meta.title}</div>
-        <div class="status">
-          {#if loading}
-            {$t("status.loading")} {loadedCount}/20
-          {:else if errorMsg}
-            <span class="err">{$t("status.error")}: {errorMsg}</span>
-          {:else}
-            {$t("status.loaded")}
-          {/if}
-        </div>
+        {#if loading || errorMsg}
+          <div class="status">
+            {#if loading}
+              {$t("status.loading")} {loadedCount}/20
+            {:else if errorMsg}
+              <span class="err">{$t("status.error")}: {errorMsg}</span>
+            {/if}
+          </div>
+        {/if}
       </div>
       <button
-        class="fav glass"
+        class="fav glass-adapt"
         class:on={$favourites.includes(meta.url)}
         on:click={toggleFavourite}
+        aria-label="Избранное"
       >
         <Icon name={$favourites.includes(meta.url) ? "heart-filled" : "heart"} size={16} />
       </button>
@@ -364,7 +432,9 @@
       values={$bands}
       labels={meta?.labels ?? new Array(10).fill("")}
       compensation={compensation}
+      muted={mutedBands}
       on:change={(e) => setBand(e.detail.index, e.detail.value)}
+      on:mute={(e) => toggleMute(e.detail.index, e.detail.muted)}
     />
   </div>
 
@@ -376,20 +446,25 @@
       {timerActive}
       {bellActive}
       {activePanel}
+      volume={masterVol}
       on:action={(e) => {
         if (e.detail === "play") togglePlay();
         else if (e.detail === "reset") reset();
-        else if (e.detail === "volUp") adjustVol(0.08);
-        else if (e.detail === "volDown") adjustVol(-0.08);
         else if (e.detail === "animation") toggleAnim();
         else if (e.detail === "timer") openTimer();
         else if (e.detail === "bell") openBell();
       }}
+      on:volume={(e) => setVolume(e.detail)}
       on:panel={(e) => { activePanel = activePanel === e.detail ? null : e.detail; }}
     />
   </div>
 
-  <SideDrawer open={activePanel !== null}>
+  <Sheet
+    open={activePanel !== null}
+    side="bottom"
+    size={360}
+    on:close={() => (activePanel = null)}
+  >
     {#if activePanel === "presets" && meta}
       <PresetPanel {meta} currentValues={$bands} on:apply={(e) => applyPreset(e.detail)} />
     {:else if activePanel === "stereo"}
@@ -443,7 +518,7 @@
     {:else if activePanel === "ieq"}
       <IeqPanel />
     {/if}
-  </SideDrawer>
+  </Sheet>
 
   <TimerDialog
     open={timerOpen}
@@ -468,64 +543,62 @@
     position: relative;
   }
   .top {
+    position: relative;
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 12px;
+    min-height: 40px;
   }
-  .back {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 14px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 0;
-    border-radius: var(--r-pill);
-    cursor: pointer;
-    color: var(--fg);
-    font-size: 12px;
-    transition: transform 0.25s var(--spring-soft), background 0.2s ease;
-  }
-  .back:hover {
-    background: rgba(255, 255, 255, 0.1);
-    transform: translateX(-2px);
-  }
+  /* Adaptive pill: frosted glass whose children auto-invert against the
+     backdrop via .glass-adapt. No drop shadow, no hard scrim. */
   .title-block {
-    flex: 1;
-    text-align: center;
+    flex: 0 0 auto;
+    margin: 0 auto;
+    padding: 6px 16px;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    max-width: min(60vw, 520px);
   }
   .title {
     font-size: 15px;
     font-weight: 600;
     letter-spacing: -0.005em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
   }
   .status {
-    font-size: 11px;
-    color: var(--fg-faint);
+    font-size: 10.5px;
     text-transform: uppercase;
     letter-spacing: 0.1em;
-    margin-top: 2px;
   }
   .err {
     color: #ff6e7a;
   }
   .fav {
-    background: rgba(255, 255, 255, 0.05);
-    border: 0;
-    width: 36px;
-    height: 36px;
-    border-radius: 999px;
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    appearance: none;
+    width: 34px;
+    height: 34px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--fg-dim);
     cursor: pointer;
-    transition: transform 0.3s var(--spring-soft), color 0.2s ease;
+    transition: transform 0.3s var(--spring-soft);
   }
   .fav:hover {
-    color: var(--fg);
-    transform: scale(1.08);
+    transform: translateY(-50%) scale(1.08);
   }
   .fav.on {
+    /* Accent only when toggled on; lives inside glass-adapt so the
+       icon colour is shown via difference blend against backdrop. */
     color: #ff6577;
   }
   .rack-wrap {

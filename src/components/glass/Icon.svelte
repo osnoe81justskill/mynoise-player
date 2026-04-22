@@ -6,6 +6,7 @@
     | "reset"
     | "volume-up"
     | "volume-down"
+    | "volume-mute"
     | "sliders"
     | "bell"
     | "timer"
@@ -60,6 +61,10 @@
   {:else if name === "volume-down"}
     <polygon points="3 10 8 10 13 5 13 19 8 14 3 14" />
     <path d="M17 8a5 5 0 0 1 0 8" />
+  {:else if name === "volume-mute"}
+    <polygon points="3 10 8 10 13 5 13 19 8 14 3 14" />
+    <line x1="17" y1="9" x2="22" y2="14" />
+    <line x1="22" y1="9" x2="17" y2="14" />
   {:else if name === "sliders"}
     <line x1="4" y1="21" x2="4" y2="14" />
     <line x1="4" y1="10" x2="4" y2="3" />
