@@ -173,17 +173,32 @@
       box-shadow 0.32s ease;
   }
   .head.scrolled {
-    /* Heavy dark glass well — cards passing under the search row are
-       pushed far into the background. Browsers cap `backdrop-filter`
-       blur in the 60–80 px range on most GPUs; we stack a saturated
-       dark fill so even where the blur clamps, the text surface
-       remains clearly separated from whatever is scrolling beneath. */
-    background: rgba(0, 0, 0, 0.72);
-    backdrop-filter: blur(80px) saturate(200%) brightness(0.7);
-    -webkit-backdrop-filter: blur(80px) saturate(200%) brightness(0.7);
+    /* Heavy frosted-glass well — the goal is that the user can still
+       *see* the category tiles drifting underneath, but through a
+       huge blur. So the dark fill is deliberately subtle (0.28) and
+       almost all separation comes from blur(120) + saturate. This is
+       how macOS menu bars read over a colourful wallpaper. */
+    background: rgba(10, 14, 20, 0.28);
+    backdrop-filter: blur(120px) saturate(220%);
+    -webkit-backdrop-filter: blur(120px) saturate(220%);
     box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.06),
-      0 8px 24px rgba(0, 0, 0, 0.45);
+      inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+      0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+  /* Second blur layer rendered *behind* the fill. Chromium clamps a
+     single `backdrop-filter: blur()` around ~60 px on most GPUs; a
+     second pseudo-element that also hosts a backdrop-filter stacks
+     its blur on top, pushing the effective radius past the cap and
+     giving the "ОЧЕНЬ СИЛЬНОЕ РАЗМЫТИЕ" the user asked for. */
+  .head.scrolled::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    backdrop-filter: blur(100px);
+    -webkit-backdrop-filter: blur(100px);
+    pointer-events: none;
+    z-index: -1;
   }
   .library.embedded .head {
     padding: 6px 6px 4px;

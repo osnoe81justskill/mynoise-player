@@ -311,6 +311,27 @@
         >{$t("settings.density.compact")}</button>
       </div>
 
+      <h3>{$t("settings.pump")}</h3>
+      <p class="hint">{$t("settings.pump.hint")}</p>
+      <div class="pump-grid">
+        <label class="toggle compact">
+          <input type="checkbox" bind:checked={$settings.pumpTabs} />
+          <span>{$t("settings.pump.tabs")}</span>
+        </label>
+        <label class="toggle compact">
+          <input type="checkbox" bind:checked={$settings.pumpTitlebar} />
+          <span>{$t("settings.pump.titlebar")}</span>
+        </label>
+        <label class="toggle compact">
+          <input type="checkbox" bind:checked={$settings.pumpRail} />
+          <span>{$t("settings.pump.rail")}</span>
+        </label>
+        <label class="toggle compact">
+          <input type="checkbox" bind:checked={$settings.pumpGrip} />
+          <span>{$t("settings.pump.grip")}</span>
+        </label>
+      </div>
+
       <label class="toggle">
         <input type="checkbox" bind:checked={$settings.reduceMotion} />
         <span>{$t("settings.reduceMotion")}</span>
@@ -572,6 +593,17 @@
     gap: 8px;
     font-size: 12px;
     color: var(--fg-dim);
+  }
+  .hint {
+    margin: -2px 0 4px;
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--fg-faint);
+  }
+  .pump-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
   }
   .toggle.compact {
     font-size: 11px;

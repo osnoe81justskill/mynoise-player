@@ -27,6 +27,15 @@ export interface UserSettings {
   /** "comfortable" | "compact" — drives paddings across tabs, cards,
    *  titlebar controls. Writes data-density on the root. */
   density: "comfortable" | "compact";
+  /** "Pump" = treat the element as a full Liquid Glass button
+   *  (frosted squircle, droplet rim, inset highlight, drop shadow) —
+   *  the exact look of the play/pause transport button. User opts
+   *  in per element type so they can ramp weight gradually without
+   *  overloading the whole UI. */
+  pumpTabs: boolean; // ControlBar panel tabs
+  pumpTitlebar: boolean; // Gear / minimise / close
+  pumpRail: boolean; // Rail Library button
+  pumpGrip: boolean; // Sheet drag pill + titlebar pill
   reduceMotion: boolean;
   customBackground: string | null; // data URL or bundled-background id
   customLogo: string | null;
@@ -57,6 +66,10 @@ export const DEFAULTS: UserSettings = {
   glassBorderAlpha: 0.22,
   glassButtonStyle: "auto",
   density: "comfortable",
+  pumpTabs: false,
+  pumpTitlebar: false,
+  pumpRail: false,
+  pumpGrip: false,
   reduceMotion: false,
   customBackground: null,
   customLogo: null,
@@ -94,6 +107,10 @@ export function applySettingsToRoot(s: UserSettings): void {
   root.style.setProperty("--r-window", `${s.windowRadius ?? 14}px`);
   root.setAttribute("data-glass-buttons", s.glassButtonStyle ?? "auto");
   root.setAttribute("data-density", s.density ?? "comfortable");
+  root.setAttribute("data-pump-tabs", s.pumpTabs ? "true" : "false");
+  root.setAttribute("data-pump-titlebar", s.pumpTitlebar ? "true" : "false");
+  root.setAttribute("data-pump-rail", s.pumpRail ? "true" : "false");
+  root.setAttribute("data-pump-grip", s.pumpGrip ? "true" : "false");
   root.style.setProperty(
     "--accent",
     `hsl(${s.accentHue}, 100%, 72%)`,

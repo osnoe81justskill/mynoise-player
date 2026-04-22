@@ -170,6 +170,87 @@
   font-size: 10.5px;
 }
 
+/* ─── "Pump" Liquid Glass (Settings → opt-in per element type) ───
+ *
+ * These rules transplant the full play/pause transport-button look
+ * (`.gbtn`) onto other element families — ControlBar panel tabs,
+ * titlebar window controls, the rail Library button, and the grip
+ * drag-pill on sheets. Each surface turns into an independent frost
+ * squircle with an inner highlight + droplet rim + shadow-lift, so
+ * the glass genuinely "выпирает" the way it does on the central
+ * button.
+ *
+ * Every family is gated by its own [data-pump-<family>="true"]
+ * attribute on <html>, written by applySettingsToRoot, so the user
+ * can enable them independently from Settings and avoid visual
+ * overload.
+ *
+ * A shared set of declarations keeps the look identical across the
+ * four surfaces. mix-blend difference is disabled so the new frost
+ * pill is rendered as a real object instead of an inverted
+ * transparency. */
+
+[data-pump-tabs="true"] .tab,
+[data-pump-titlebar="true"] .tbtn,
+[data-pump-rail="true"] .rbtn,
+[data-pump-grip="true"] .grip {
+  background: rgba(255, 255, 255, calc(var(--glass-alpha) * 2));
+  backdrop-filter: blur(calc(var(--glass-blur) / 2)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) / 2)) saturate(var(--glass-saturation));
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 6px 16px rgba(0, 0, 0, 0.28);
+  mix-blend-mode: normal;
+  color: var(--fg);
+}
+
+[data-pump-tabs="true"] .tab > *,
+[data-pump-titlebar="true"] .tbtn > *,
+[data-pump-rail="true"] .rbtn > *,
+[data-pump-grip="true"] .grip > * {
+  mix-blend-mode: normal;
+  color: inherit;
+}
+
+/* Per-family shape overrides. Tabs stay pill-shaped (their width
+   already varies with the label); titlebar squares stay squircle;
+   rail circle stays round; grip keeps its flat pill. */
+[data-pump-tabs="true"] .tab {
+  border-radius: var(--r-pill);
+  padding: 6px 13px;
+}
+[data-pump-titlebar="true"] .tbtn {
+  border-radius: 9px;
+}
+[data-pump-rail="true"] .rbtn {
+  border-radius: 999px;
+}
+[data-pump-grip="true"] .grip {
+  padding: 6px 10px;
+  border-radius: 999px;
+  opacity: 1;
+}
+
+/* Hover + active reuse the same pressed-in highlight as .gbtn so
+   the interaction language is consistent everywhere. */
+[data-pump-tabs="true"] .tab:hover,
+[data-pump-titlebar="true"] .tbtn:hover,
+[data-pump-rail="true"] .rbtn:hover,
+[data-pump-grip="true"] .grip:hover {
+  background: rgba(255, 255, 255, 0.12);
+  transform: translateY(-1px) scale(1.02);
+}
+[data-pump-tabs="true"] .tab.active,
+[data-pump-titlebar="true"] .tbtn.active,
+[data-pump-rail="true"] .rbtn.active {
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 6px 16px rgba(0, 0, 0, 0.28);
+}
+
 /* Squircle — better iOS look than plain border-radius on large surfaces. */
 .squircle {
   border-radius: 30% / 25%;

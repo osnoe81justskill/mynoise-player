@@ -273,19 +273,35 @@
   }
   /* Panel tabs — adaptive frost pills via .glass-adapt. Icon + label
      auto-invert against the backdrop, so the row stays readable on
-     every scene without per-state colour. */
+     every scene without per-state colour.
+
+     `line-height: 1` + explicit min-height keeps the text baseline
+     locked to the icon's optical centre across fonts — the earlier
+     default line-height caused labels like "Скорость" whose cap
+     height is taller than "iEQ" to float half a pixel above the
+     14px icon. */
   .tab {
     appearance: none;
     font-size: 11px;
+    line-height: 1;
+    min-height: 24px;
     padding: 5px 11px;
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     cursor: pointer;
     opacity: 0.78;
     transition:
       opacity 0.2s ease,
       transform 0.22s var(--spring-soft);
+  }
+  .tab > :global(svg) {
+    display: block;
+    flex-shrink: 0;
+  }
+  .tab > span {
+    display: inline-flex;
+    align-items: center;
   }
   .tab:hover {
     opacity: 1;
