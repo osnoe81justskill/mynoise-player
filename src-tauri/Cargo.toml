@@ -1,6 +1,6 @@
 [package]
 name = "mynoise-player"
-version = "0.2.1"
+version = "0.2.2"
 description = "Beautiful desktop player for mynoise.net soundscapes"
 authors = ["osnoe81justskill"]
 edition = "2021"
