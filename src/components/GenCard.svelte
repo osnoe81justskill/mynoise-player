@@ -130,7 +130,13 @@
 </button>
 
 <style>
+  /* z-index: 0 forces the card to open its own stacking context so
+     that `.meta { z-index: 2 }` inside it stays *inside* the card
+     and cannot punch through the sticky Library header — which
+     otherwise receives a tied z-index from the meta block bubbling
+     up to the nearest real stacking context. */
   .card {
+    z-index: 0;
     text-align: left;
     position: relative;
     display: flex;

@@ -392,6 +392,23 @@
       {/if}
     </section>
 
+    <section class="card">
+      <h3>{$t("settings.audioHost")}</h3>
+      <p class="hint">{$t("settings.audioHost.hint")}</p>
+      <div class="seg">
+        <button
+          class:active={$settings.audioHost === "https://mynoise.net"}
+          on:click={() =>
+            settings.update((s) => ({ ...s, audioHost: "https://mynoise.net" }))}
+        >mynoise.net</button>
+        <button
+          class:active={$settings.audioHost === "https://mynoise.world"}
+          on:click={() =>
+            settings.update((s) => ({ ...s, audioHost: "https://mynoise.world" }))}
+        >mynoise.world</button>
+      </div>
+    </section>
+
     <section class="card span-2">
       <h3>{$t("settings.cache")}</h3>
       <div class="seg">

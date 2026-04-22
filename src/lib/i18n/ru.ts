@@ -97,6 +97,8 @@ export const ru: Record<string, string> = {
   "settings.pump.rail": "Кнопка «Библиотека»",
   "settings.pump.grip": "Ручка перетаскивания",
   "settings.reduceMotion": "Уменьшить анимацию",
+  "settings.audioHost": "Источник аудио",
+  "settings.audioHost.hint": "Откуда скачивать звуковые стемы. Они зеркально лежат на обоих хостах — если один у вас блокируется, переключитесь на второй.",
   "settings.offlineCache": "Оффлайн-кэш избранного",
   "settings.cache": "Кэш",
   "settings.cache.mode": "Где хранить",

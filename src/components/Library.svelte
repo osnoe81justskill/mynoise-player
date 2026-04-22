@@ -160,7 +160,14 @@
   .head {
     position: sticky;
     top: 0;
-    z-index: 2;
+    /* z-index lifted to 10 and wrapped in its own stacking context
+       via `isolation: isolate`. A card's `.meta { z-index: 2 }`
+       bubbles up to the nearest positioned ancestor — `.card` has
+       `position: relative` but no z-index, so until we isolate the
+       header, tied z-indices fell back to DOM order and cards
+       painted on top of the scrolled header. */
+    z-index: 10;
+    isolation: isolate;
     padding: 10px 6px 8px;
     display: flex;
     flex-direction: column;

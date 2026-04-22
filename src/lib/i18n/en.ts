@@ -97,6 +97,8 @@ export const en: Record<string, string> = {
   "settings.pump.rail": "Library button",
   "settings.pump.grip": "Drag grip",
   "settings.reduceMotion": "Reduce animations",
+  "settings.audioHost": "Audio source",
+  "settings.audioHost.hint": "Where to fetch the audio stems from. Stems are mirrored on both hosts — if one is blocked on your network, switch to the other.",
   "settings.offlineCache": "Cache favourites offline",
   "settings.cache": "Cache",
   "settings.cache.mode": "Storage mode",

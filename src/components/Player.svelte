@@ -86,7 +86,7 @@
       // Fast path: the same generator is already decoded & playing.
       // Simply repaint the UI from the live state, no fetch.
       if (getCurrentGeneratorUrl() === url && engine.state !== "idle") {
-        const m = await parseGenerator(url, { fetch: fetchPage });
+        const m = await parseGenerator(url, { fetch: fetchPage, audioHost: $settings.audioHost });
         meta = m;
         currentGenerator.set(m);
         playing = engine.state === "playing";
@@ -104,7 +104,7 @@
       // downloaded — drives the favouritesOnly policy decision.
       setLoadingGenerator(url);
 
-      const m = await parseGenerator(url, { fetch: fetchPage });
+      const m = await parseGenerator(url, { fetch: fetchPage, audioHost: $settings.audioHost });
       meta = m;
       currentGenerator.set(m);
 

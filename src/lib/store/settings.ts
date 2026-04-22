@@ -36,6 +36,11 @@ export interface UserSettings {
   pumpTitlebar: boolean; // Gear / minimise / close
   pumpRail: boolean; // Rail Library button
   pumpGrip: boolean; // Sheet drag pill + titlebar pill
+  /** Origin used for all audio stem URLs. The catalogue page URLs
+   *  always live on mynoise.net (the generators are only listed there),
+   *  but the stems are mirrored on both mynoise.world and mynoise.net.
+   *  Some networks block one or the other, so users can choose. */
+  audioHost: "https://mynoise.net" | "https://mynoise.world";
   reduceMotion: boolean;
   customBackground: string | null; // data URL or bundled-background id
   customLogo: string | null;
@@ -70,6 +75,7 @@ export const DEFAULTS: UserSettings = {
   pumpTitlebar: false,
   pumpRail: false,
   pumpGrip: false,
+  audioHost: "https://mynoise.net",
   reduceMotion: false,
   customBackground: null,
   customLogo: null,
