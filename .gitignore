@@ -1,0 +1,21 @@
+node_modules/
+dist/
+.DS_Store
+.env
+.env.*
+
+# Rust / Tauri
+target/
+src-tauri/target/
+src-tauri/gen/schemas/
+Cargo.lock.tmp
+
+# Editor
+.vscode/
+.idea/
+*.swp
+
+# Tests
+coverage/
+.vitest/
+.vite/

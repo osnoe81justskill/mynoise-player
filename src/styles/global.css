@@ -1,0 +1,122 @@
+@import "./tokens.css";
+@import "./glass.css";
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  letter-spacing: -0.005em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+  cursor: default;
+}
+
+body {
+  background: transparent;
+}
+
+/* Frameless rounded window. The Tauri webview is transparent, so we
+   mask the root with a squircle radius; DWM shadow handles depth on
+   Win 11 via DwmSetWindowAttribute, CSS box-shadow handles it
+   everywhere else. `contain: layout paint` turns #app into a containing
+   block so descendant `position: fixed` layers (e.g. <BgLayer>) are
+   clipped to the rounded rectangle instead of escaping past the
+   corners. `isolation` locks the app into its own stacking context. */
+#app {
+  position: relative;
+  border-radius: var(--r-window);
+  overflow: hidden;
+  /* Belt-and-suspenders clipping: `overflow: hidden + border-radius`
+     alone doesn't always clip compositor-promoted children (anything
+     with `backdrop-filter`, `transform`, `will-change`…), which leaves
+     faint straight-line seams hugging the rounded edge. `clip-path`
+     forces the GPU compositor to honour the squircle for every layer
+     underneath, and the mask covers the one renderer path where
+     clip-path is still ignored. */
+  clip-path: inset(0 round var(--r-window));
+  -webkit-mask-image: radial-gradient(#000, #000);
+          mask-image: radial-gradient(#000, #000);
+  isolation: isolate;
+  box-shadow:
+    0 2px 0 rgba(255, 255, 255, 0.04) inset,
+    0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+}
+
+/* External drop shadow lives on body, OUTSIDE the clip, so it spreads
+   as a rounded halo without bleeding inside the app surface or
+   getting squared off by the clip. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  border-radius: var(--r-window);
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  z-index: -1;
+}
+
+input,
+button,
+textarea,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+/* Nice focus rings for accessibility, but only with keyboard. */
+:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--accent) 80%, white);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+/* Utility spinners / transitions. */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fade-in-up {
+  animation: fade-in-up 0.36s var(--spring) both;
+}
