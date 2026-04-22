@@ -30,10 +30,18 @@ body {
 }
 
 /* Frameless rounded window. The Tauri webview is transparent, so we
-   mask the root with a squircle radius; DWM shadow handles depth. */
+   mask the root with a squircle radius; DWM shadow handles depth on
+   Win 11 via DwmSetWindowAttribute, CSS box-shadow handles it
+   everywhere else. `contain: layout paint` turns #app into a containing
+   block so descendant `position: fixed` layers (e.g. <BgLayer>) are
+   clipped to the rounded rectangle instead of escaping past the
+   corners. `isolation` locks the app into its own stacking context. */
 #app {
+  position: relative;
   border-radius: var(--r-window);
   overflow: hidden;
+  contain: layout paint;
+  isolation: isolate;
   box-shadow:
     0 30px 70px rgba(0, 0, 0, 0.55),
     0 2px 0 rgba(255, 255, 255, 0.04) inset,
