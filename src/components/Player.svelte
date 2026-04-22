@@ -1,0 +1,545 @@
+<script lang="ts">
+  import { onMount, onDestroy, tick } from "svelte";
+  import { NoiseEngine, type StereoWidth } from "$lib/audio/engine";
+  import { SliderAnimator, type AnimMode } from "$lib/audio/animator";
+  import { FadeTimer } from "$lib/timers/fadeTimer";
+  import { MeditationBell } from "$lib/timers/bell";
+  import { parseGenerator, buildStemUrls, type GeneratorMeta } from "$lib/mynoise/parser";
+  import { fetchPage, fetchBytes } from "$lib/tauri";
+  import { t } from "$lib/i18n";
+  import { bands, currentGenerator, favourites, ieqCurve, ieqMode, customPresets } from "$lib/store/generator";
+  import { settings } from "$lib/store/settings";
+  import { bindShortcuts } from "$lib/shortcuts";
+  import EqRack from "./EqRack.svelte";
+  import ControlBar from "./ControlBar.svelte";
+  import SideDrawer from "./SideDrawer.svelte";
+  import PresetPanel from "./PresetPanel.svelte";
+  import StereoPanel from "./StereoPanel.svelte";
+  import TapePanel from "./TapePanel.svelte";
+  import AnimationPanel from "./AnimationPanel.svelte";
+  import SavePanel from "./SavePanel.svelte";
+  import IeqPanel from "./IeqPanel.svelte";
+  import TimerDialog from "./TimerDialog.svelte";
+  import BellDialog from "./BellDialog.svelte";
+  import Icon from "./glass/Icon.svelte";
+  import { createEventDispatcher } from "svelte";
+
+  export let generatorUrl: string;
+
+  const dispatch = createEventDispatcher<{ back: void; open: string }>();
+
+  let engine: NoiseEngine | null = null;
+  let animator: SliderAnimator | null = null;
+  let fadeTimer: FadeTimer | null = null;
+  let bell: MeditationBell | null = null;
+
+  let meta: GeneratorMeta | null = null;
+  let loading = true;
+  let errorMsg = "";
+  let loadedCount = 0;
+  let playing = false;
+  let masterVol = 0.8;
+  let activePanel: string | null = null;
+
+  let stereoWidth: StereoWidth = "normal";
+  let tapeSpeed = 1;
+  let semitones = 0;
+
+  let animEnabled = false;
+  let animMode: AnimMode = "soft";
+  let animSpeed = 2;
+
+  let timerOpen = false;
+  let bellOpen = false;
+  let timerActive = false;
+  let bellActive = false;
+  let unbindKeys: (() => void) | null = null;
+
+  function colorForBand(i: number): string {
+    return `var(--band-${i})`;
+  }
+
+  $: compensation =
+    $ieqMode === "off"
+      ? new Array(10).fill(0)
+      : $ieqCurve.map((v) => v * ($ieqMode === "balanced" ? 0.5 : 1));
+
+  async function load(url: string): Promise<void> {
+    loading = true;
+    errorMsg = "";
+    loadedCount = 0;
+    try {
+      if (!engine) {
+        engine = new NoiseEngine({ fetchBytes });
+        engine.setMasterVolume($settings.masterVolume);
+        masterVol = $settings.masterVolume;
+      }
+      engine.addEventListener("load:progress", (e) => {
+        const { loaded } = (e as CustomEvent<{ loaded: number; total: number }>).detail;
+        loadedCount = loaded;
+      });
+      engine.addEventListener("load:error", (e) => {
+        errorMsg = (e as CustomEvent<string>).detail;
+      });
+
+      const m = await parseGenerator(url, { fetch: fetchPage });
+      meta = m;
+      currentGenerator.set(m);
+
+      const preferOgg = (() => {
+        try {
+          const a = document.createElement("audio");
+          return a.canPlayType("audio/ogg; codecs=vorbis") !== "";
+        } catch {
+          return false;
+        }
+      })();
+      const stems = buildStemUrls(m, preferOgg);
+      await engine.load(m, stems);
+
+      // Apply initial values: URL-encoded → preset → default.
+      const initial = m.initialValues ?? m.presets[0]?.values ?? new Array(10).fill(0.3);
+      bands.set(initial.slice());
+      for (let i = 0; i < 10; i++) engine.setLevel(i, initial[i]);
+
+      if (m.animation) {
+        animEnabled = m.animation.enabled;
+        animMode = (m.animation.mode as AnimMode) ?? "soft";
+        animSpeed = Math.min(8, Math.max(1, Math.round((m.animation.speed ?? 1) * 2)));
+        if (animEnabled) applyAnim();
+      }
+      if (m.tapeSpeed && m.tapeSpeed !== 1) {
+        tapeSpeed = m.tapeSpeed;
+        engine.setTapeSpeed(tapeSpeed);
+      }
+
+      // Remember last generator for the next launch.
+      settings.update((s) => ({ ...s, lastGeneratorUrl: url }));
+
+      // Auto-play once the context is unlocked.
+      await engine.unlock();
+      engine.play();
+      playing = true;
+      loading = false;
+    } catch (e) {
+      errorMsg = e instanceof Error ? e.message : String(e);
+      loading = false;
+    }
+  }
+
+  function setBand(index: number, value: number): void {
+    bands.update((cur) => {
+      const next = [...cur];
+      next[index] = value;
+      return next;
+    });
+    engine?.setLevel(index, value);
+  }
+
+  function togglePlay() {
+    if (!engine) return;
+    if (playing) {
+      engine.pause();
+      playing = false;
+    } else {
+      engine.unlock().then(() => {
+        engine!.play();
+        playing = true;
+      });
+    }
+  }
+
+  function reset() {
+    // "Pink" — all at 0.3.
+    const v = new Array(10).fill(0.3);
+    bands.set(v);
+    for (let i = 0; i < 10; i++) engine?.setLevel(i, v[i]);
+  }
+
+  function adjustVol(delta: number) {
+    masterVol = Math.min(1, Math.max(0, masterVol + delta));
+    engine?.setMasterVolume(masterVol);
+    settings.update((s) => ({ ...s, masterVolume: masterVol }));
+  }
+
+  function applyPreset(preset: { values: number[] }) {
+    bands.set(preset.values.slice());
+    for (let i = 0; i < 10; i++) engine?.setLevel(i, preset.values[i]);
+  }
+
+  function toggleAnim() {
+    animEnabled = !animEnabled;
+    applyAnim();
+  }
+
+  function applyAnim() {
+    if (!engine) return;
+    if (!animator) {
+      animator = new SliderAnimator({
+        setLevel: (i, v) => {
+          engine?.setLevel(i, v);
+          bands.update((cur) => {
+            const next = [...cur];
+            next[i] = v;
+            return next;
+          });
+        },
+        getLevel: (i) => engine!.getLevel(i),
+      });
+    }
+    if (animEnabled) {
+      animator.start({
+        mode: animMode,
+        speed: animSpeed,
+        low: new Array(10).fill(0),
+        high: new Array(10).fill(0.7),
+      });
+    } else {
+      animator.stop();
+    }
+  }
+
+  function updateAnimConfig() {
+    animator?.update({ mode: animMode, speed: animSpeed });
+  }
+
+  function openTimer() {
+    timerOpen = true;
+  }
+  function startTimer(detail: { minutes: number; fade: number }) {
+    timerOpen = false;
+    if (!fadeTimer) {
+      fadeTimer = new FadeTimer({
+        onTick: () => {},
+        onFadeOut: (left) => {
+          if (!engine) return;
+          const v = Math.max(0, masterVol * (left / Math.max(1, detail.fade)));
+          engine.setMasterVolume(v);
+        },
+        onFinish: () => {
+          engine?.pause();
+          playing = false;
+          timerActive = false;
+          engine?.setMasterVolume(masterVol); // restore
+        },
+      });
+    }
+    fadeTimer.set(detail.minutes, detail.fade);
+    timerActive = true;
+  }
+
+  function openBell() {
+    bellOpen = true;
+  }
+  function startBell(detail: {
+    mode: "random" | "pomodoro";
+    minGap: number;
+    maxGap: number;
+    work: number;
+    rest: number;
+  }) {
+    bellOpen = false;
+    if (!bell) {
+      bell = new MeditationBell({
+        onChime: (label) => {
+          // Simple sine ping — good enough without bundling an audio file.
+          if (!engine) return;
+          const ctx = engine.ctx;
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = "sine";
+          o.frequency.value = label === "rest" ? 660 : 880;
+          o.connect(g);
+          g.connect(ctx.destination);
+          const t0 = ctx.currentTime;
+          g.gain.setValueAtTime(0, t0);
+          g.gain.linearRampToValueAtTime(0.25, t0 + 0.03);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.5);
+          o.start(t0);
+          o.stop(t0 + 2.6);
+        },
+      });
+    }
+    if (detail.mode === "random") bell.random(detail.minGap, detail.maxGap);
+    else bell.pomodoro(detail.work, detail.rest);
+    bellActive = true;
+  }
+
+  onMount(async () => {
+    unbindKeys = bindShortcuts({
+      play: () => togglePlay(),
+      reset,
+      slidersUp: () => adjustSliders(0.05),
+      slidersDown: () => adjustSliders(-0.05),
+      whiteNoise: () =>
+        applyPreset({ values: [0.18, 0.21, 0.24, 0.27, 0.3, 0.34, 0.38, 0.42, 0.46, 0.5] }),
+      pinkNoise: () => applyPreset({ values: new Array(10).fill(0.3) }),
+      brownNoise: () =>
+        applyPreset({ values: [0.5, 0.46, 0.42, 0.38, 0.34, 0.3, 0.27, 0.24, 0.21, 0.18] }),
+      zero: () => applyPreset({ values: new Array(10).fill(0) }),
+      toggleAnim,
+      cycleAnimMode: () => {
+        const modes: AnimMode[] = ["soft", "hard", "solo", "duo", "trio", "quad"];
+        animMode = modes[(modes.indexOf(animMode) + 1) % modes.length];
+        updateAnimConfig();
+      },
+      cycleAnimSpeed: () => {
+        animSpeed = (animSpeed % 8) + 1;
+        updateAnimConfig();
+      },
+      openTimer,
+      resetTimer: () => {
+        fadeTimer?.cancel();
+        timerActive = false;
+      },
+      openBell,
+      pomodoro: () => startBell({ mode: "pomodoro", minGap: 5, maxGap: 15, work: 25, rest: 5 }),
+      help: () => window.alert("Hotkeys: p/space play · r reset · k/j ±volume · w/n/b white/pink/brown · z mute · a anim · d mode · s speed · t timer · l bell · o pomodoro · g library · , settings"),
+      openMini: () => {},
+      openLibrary: () => dispatch("back"),
+      openSettings: () => {},
+      stackAdd: () => {},
+      stackClear: () => {},
+      stackCommit: () => {},
+    });
+    await load(generatorUrl);
+  });
+
+  function toggleFavourite() {
+    if (!meta) return;
+    const url = meta.url;
+    favourites.update((l) => (l.includes(url) ? l.filter((x) => x !== url) : [...l, url]));
+  }
+
+  function adjustSliders(delta: number) {
+    bands.update((cur) => {
+      const next = cur.map((v) => Math.min(1, Math.max(0, v + delta)));
+      next.forEach((v, i) => engine?.setLevel(i, v));
+      return next;
+    });
+  }
+
+  $: if (generatorUrl && meta && generatorUrl !== meta.url) load(generatorUrl);
+
+  onDestroy(() => {
+    unbindKeys?.();
+    animator?.stop();
+    fadeTimer?.cancel();
+    bell?.cancel();
+    engine?.destroy();
+  });
+</script>
+
+<div class="player">
+  <header class="top">
+    <button class="back glass" on:click={() => dispatch("back")}>
+      <Icon name="arrow-left" size={16} />
+      <span>{$t("nav.library")}</span>
+    </button>
+    {#if meta}
+      <div class="title-block">
+        <div class="title">{meta.title}</div>
+        <div class="status">
+          {#if loading}
+            {$t("status.loading")} {loadedCount}/20
+          {:else if errorMsg}
+            <span class="err">{$t("status.error")}: {errorMsg}</span>
+          {:else}
+            {$t("status.loaded")}
+          {/if}
+        </div>
+      </div>
+      <button
+        class="fav glass"
+        class:on={$favourites.includes(meta.url)}
+        on:click={toggleFavourite}
+      >
+        <Icon name={$favourites.includes(meta.url) ? "heart-filled" : "heart"} size={16} />
+      </button>
+    {/if}
+  </header>
+
+  <div class="rack-wrap">
+    <EqRack
+      values={$bands}
+      labels={meta?.labels ?? new Array(10).fill("")}
+      compensation={compensation}
+      on:change={(e) => setBand(e.detail.index, e.detail.value)}
+    />
+  </div>
+
+  <div class="controls">
+    <ControlBar
+      {playing}
+      {loading}
+      animation={animEnabled}
+      {timerActive}
+      {bellActive}
+      {activePanel}
+      on:action={(e) => {
+        if (e.detail === "play") togglePlay();
+        else if (e.detail === "reset") reset();
+        else if (e.detail === "volUp") adjustVol(0.08);
+        else if (e.detail === "volDown") adjustVol(-0.08);
+        else if (e.detail === "animation") toggleAnim();
+        else if (e.detail === "timer") openTimer();
+        else if (e.detail === "bell") openBell();
+      }}
+      on:panel={(e) => { activePanel = activePanel === e.detail ? null : e.detail; }}
+    />
+  </div>
+
+  <SideDrawer open={activePanel !== null}>
+    {#if activePanel === "presets" && meta}
+      <PresetPanel {meta} currentValues={$bands} on:apply={(e) => applyPreset(e.detail)} />
+    {:else if activePanel === "stereo"}
+      <StereoPanel
+        value={stereoWidth}
+        on:change={(e) => {
+          stereoWidth = e.detail;
+          engine?.setStereoWidth(stereoWidth);
+        }}
+      />
+    {:else if activePanel === "tape"}
+      <TapePanel
+        speed={tapeSpeed}
+        {semitones}
+        on:speed={(e) => {
+          tapeSpeed = e.detail;
+          engine?.setTapeSpeed(tapeSpeed);
+        }}
+        on:transpose={(e) => {
+          semitones = e.detail;
+          engine?.setTransposeSemitones(semitones);
+        }}
+        on:remix={() => engine?.remixPitches()}
+      />
+    {:else if activePanel === "animation"}
+      <AnimationPanel
+        enabled={animEnabled}
+        mode={animMode}
+        speed={animSpeed}
+        on:enable={(e) => {
+          animEnabled = e.detail;
+          applyAnim();
+        }}
+        on:mode={(e) => {
+          animMode = e.detail;
+          updateAnimConfig();
+        }}
+        on:speed={(e) => {
+          animSpeed = e.detail;
+          updateAnimConfig();
+        }}
+      />
+    {:else if activePanel === "save" && meta}
+      <SavePanel
+        {meta}
+        values={$bands}
+        {tapeSpeed}
+        animation={{ enabled: animEnabled, mode: animMode, speed: animSpeed }}
+        on:load={(e) => dispatch("open", e.detail)}
+      />
+    {:else if activePanel === "ieq"}
+      <IeqPanel />
+    {/if}
+  </SideDrawer>
+
+  <TimerDialog
+    open={timerOpen}
+    on:cancel={() => (timerOpen = false)}
+    on:start={(e) => startTimer(e.detail)}
+  />
+  <BellDialog
+    open={bellOpen}
+    on:cancel={() => (bellOpen = false)}
+    on:start={(e) => startBell(e.detail)}
+  />
+</div>
+
+<style>
+  .player {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    padding: 12px 18px 18px;
+    gap: 14px;
+    position: relative;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 0;
+    border-radius: var(--r-pill);
+    cursor: pointer;
+    color: var(--fg);
+    font-size: 12px;
+    transition: transform 0.25s var(--spring-soft), background 0.2s ease;
+  }
+  .back:hover {
+    background: rgba(255, 255, 255, 0.1);
+    transform: translateX(-2px);
+  }
+  .title-block {
+    flex: 1;
+    text-align: center;
+  }
+  .title {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+  }
+  .status {
+    font-size: 11px;
+    color: var(--fg-faint);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-top: 2px;
+  }
+  .err {
+    color: #ff6e7a;
+  }
+  .fav {
+    background: rgba(255, 255, 255, 0.05);
+    border: 0;
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--fg-dim);
+    cursor: pointer;
+    transition: transform 0.3s var(--spring-soft), color 0.2s ease;
+  }
+  .fav:hover {
+    color: var(--fg);
+    transform: scale(1.08);
+  }
+  .fav.on {
+    color: #ff6577;
+  }
+  .rack-wrap {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+  }
+  .controls {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 6px;
+  }
+</style>

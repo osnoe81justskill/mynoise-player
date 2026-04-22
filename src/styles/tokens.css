@@ -1,0 +1,69 @@
+/* Design tokens. Everything in the UI reads from these so themes & user
+   customisation stay consistent across the whole surface. */
+
+:root {
+  /* Apple spring timings — slightly overshoot, decelerate softly. */
+  --spring-fast: cubic-bezier(0.22, 1.2, 0.36, 1);
+  --spring: cubic-bezier(0.18, 0.89, 0.32, 1.28);
+  --spring-soft: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Squircle radii (iOS-style superellipse corner approximation). */
+  --r-xs: 10px;
+  --r-sm: 14px;
+  --r-md: 20px;
+  --r-lg: 28px;
+  --r-xl: 36px;
+  --r-pill: 999px;
+
+  /* Liquid glass surface defaults (user-tunable). */
+  --glass-alpha: 0.01;
+  --glass-blur: 18px;
+  --glass-saturation: 160%;
+  --glass-border: rgba(255, 255, 255, 0.18);
+  --glass-border-strong: rgba(255, 255, 255, 0.35);
+  --glass-inner-highlight: rgba(255, 255, 255, 0.1);
+  --glass-inner-shadow: rgba(0, 0, 0, 0.35);
+
+  /* Semantic colors. */
+  --fg: rgba(255, 255, 255, 0.94);
+  --fg-dim: rgba(255, 255, 255, 0.62);
+  --fg-faint: rgba(255, 255, 255, 0.38);
+  --accent: #7aa7ff;
+  --accent-hot: #a88bff;
+  --bg-vignette: rgba(0, 0, 0, 0.45);
+
+  /* Ten band colors — roughly matching myNoise's rainbow. */
+  --band-0: #ff5563;
+  --band-1: #ff8a4a;
+  --band-2: #ffba3a;
+  --band-3: #f7e84b;
+  --band-4: #9fe84b;
+  --band-5: #4fe6a5;
+  --band-6: #4ad6e6;
+  --band-7: #4aa6ff;
+  --band-8: #9a7aff;
+  --band-9: #e46cff;
+
+  /* Typography. */
+  --font-ui: "Inter", "SF Pro Display", "SF Pro Text", system-ui,
+    -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+
+  /* Layout. */
+  --titlebar-h: 40px;
+  --sidebar-w: 320px;
+  --shadow-lift: 0 18px 48px rgba(0, 0, 0, 0.45),
+    0 4px 10px rgba(0, 0, 0, 0.25);
+}
+
+/* Light-theme override (still frosted glass, just brighter mix). */
+[data-theme="light"] {
+  --fg: rgba(14, 18, 26, 0.92);
+  --fg-dim: rgba(14, 18, 26, 0.66);
+  --fg-faint: rgba(14, 18, 26, 0.4);
+  --glass-alpha: 0.16;
+  --glass-border: rgba(255, 255, 255, 0.6);
+  --glass-border-strong: rgba(255, 255, 255, 0.9);
+  --glass-inner-shadow: rgba(0, 0, 0, 0.08);
+  --bg-vignette: rgba(255, 255, 255, 0.15);
+}

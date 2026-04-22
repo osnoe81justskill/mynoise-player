@@ -1,0 +1,140 @@
+/* Liquid Glass primitives. Any element with .glass becomes a frosted
+   squircle panel with an etched light-border. */
+
+.glass {
+  position: relative;
+  background: rgba(255, 255, 255, var(--glass-alpha));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  mix-blend-mode: luminosity;
+  border-radius: var(--r-lg);
+  box-shadow:
+    inset 0 1px 1px var(--glass-inner-highlight),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.18),
+    var(--shadow-lift);
+  color: var(--fg);
+  isolation: isolate;
+}
+
+/* Shiny glass border — gradient stroke using mask-composite. */
+.glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    var(--glass-border-strong) 0%,
+    var(--glass-border) 30%,
+    rgba(255, 255, 255, 0) 60%,
+    var(--glass-border) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000, #000) content-box,
+    linear-gradient(#000, #000);
+  mask:
+    linear-gradient(#000, #000) content-box,
+    linear-gradient(#000, #000);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Subtle inner vibrancy bloom. */
+.glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    120% 80% at 50% -20%,
+    rgba(255, 255, 255, 0.18),
+    rgba(255, 255, 255, 0) 60%
+  );
+  pointer-events: none;
+  z-index: 1;
+  mix-blend-mode: screen;
+}
+
+.glass-flat {
+  background: rgba(255, 255, 255, calc(var(--glass-alpha) * 1.5));
+  border-radius: var(--r-md);
+  box-shadow: inset 0 1px 0 var(--glass-border);
+}
+
+/* Squircle — better iOS look than plain border-radius on large surfaces.
+   Using a background-mask trick so the shape stays perfectly round on any size. */
+.squircle {
+  border-radius: 30% / 25%;
+}
+
+/* Buttons + interactive feedback. */
+.gbtn {
+  --gbtn-size: 44px;
+  appearance: none;
+  border: 0;
+  width: var(--gbtn-size);
+  height: var(--gbtn-size);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  color: var(--fg);
+  background: rgba(255, 255, 255, calc(var(--glass-alpha) * 2));
+  backdrop-filter: blur(calc(var(--glass-blur) / 2));
+  border-radius: var(--r-pill);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 6px 16px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  transition:
+    transform 0.36s var(--spring),
+    background 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.gbtn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  transform: translateY(-1px) scale(1.02);
+}
+
+.gbtn:active {
+  transform: translateY(0) scale(0.96);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.3);
+  transition-duration: 0.12s;
+}
+
+.gbtn[data-active="true"] {
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--accent) 55%, transparent),
+    color-mix(in oklab, var(--accent-hot) 40%, transparent)
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 0 0 1px color-mix(in oklab, var(--accent) 70%, transparent),
+    0 8px 22px color-mix(in oklab, var(--accent) 35%, transparent);
+}
+
+.gbtn.lg {
+  --gbtn-size: 72px;
+  font-size: 28px;
+}
+
+.gbtn.xl {
+  --gbtn-size: 112px;
+  font-size: 38px;
+}
+
+/* Icon font (Tabler/lucide-like) — we use unicode symbols + SVG inline. */
+.gicon {
+  width: 20px;
+  height: 20px;
+  stroke: currentColor;
+  stroke-width: 2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
