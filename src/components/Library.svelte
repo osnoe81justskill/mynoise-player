@@ -147,6 +147,9 @@
     gap: 10px;
   }
 
+  /* Quiet-glass header: no top darkening, just a faint backdrop-blur so
+     the search/chips row stays readable while the user scrolls cards
+     underneath. */
   .head {
     position: sticky;
     top: 0;
@@ -155,14 +158,9 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    background: linear-gradient(
-      180deg,
-      rgba(10, 12, 16, 0.82) 0%,
-      rgba(10, 12, 16, 0.64) 72%,
-      rgba(10, 12, 16, 0) 100%
-    );
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background: rgba(255, 255, 255, 0.01);
+    backdrop-filter: blur(10px) saturate(140%);
+    -webkit-backdrop-filter: blur(10px) saturate(140%);
   }
   .library.embedded .head {
     background: transparent;
@@ -297,7 +295,6 @@
   }
   .chips button.active::after {
     transform: scaleX(1);
-    box-shadow: 0 0 8px color-mix(in oklab, var(--accent-green) 55%, transparent);
   }
   .icon-emoji {
     font-size: 12px;

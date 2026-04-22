@@ -143,16 +143,13 @@
   transition-duration: 0.12s;
 }
 
+/* Active = quiet glass. No accent glow, no coloured halo — just a
+   slightly brighter frosted surface with a crisp hairline rim. */
 .gbtn[data-active="true"] {
-  background: linear-gradient(
-    135deg,
-    color-mix(in oklab, var(--accent) 55%, transparent),
-    color-mix(in oklab, var(--accent-hot) 40%, transparent)
-  );
+  background: rgba(255, 255, 255, 0.12);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.5),
-    0 0 0 1px color-mix(in oklab, var(--accent) 70%, transparent),
-    0 8px 22px color-mix(in oklab, var(--accent) 35%, transparent);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
 .gbtn.lg {

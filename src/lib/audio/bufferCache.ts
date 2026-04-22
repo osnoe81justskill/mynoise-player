@@ -35,7 +35,14 @@ let currentFavourites: Set<string> = new Set();
  *  whether to persist stems for this generator to disk. */
 let loadingGeneratorUrl: string | null = null;
 
-export function setCachePolicy(p: CachePolicy): void {
+export function setCachePolicy(p: CachePolicy | undefined | null): void {
+  // Defensive — a freshly-upgraded install may still have a persisted
+  // settings object without a `cache` field. Fall back to "session" so
+  // a missing migration doesn't take the whole audio pipeline down.
+  if (!p || typeof (p as CachePolicy).mode !== "string") {
+    currentPolicy = { mode: "session" };
+    return;
+  }
   currentPolicy = p;
 }
 

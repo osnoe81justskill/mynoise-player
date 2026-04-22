@@ -376,11 +376,10 @@
 </script>
 
 <div class="player">
+  <!-- Centred title; the rail already owns Library + Settings entries so
+       we drop the redundant "← Библиотека" back button. Favourite stays
+       on the right as the one generator-scoped action. -->
   <header class="top">
-    <button class="back glass" on:click={() => dispatch("back")}>
-      <Icon name="arrow-left" size={16} />
-      <span>{$t("nav.library")}</span>
-    </button>
     {#if meta}
       <div class="title-block">
         <div class="title">{meta.title}</div>
@@ -390,7 +389,7 @@
           {:else if errorMsg}
             <span class="err">{$t("status.error")}: {errorMsg}</span>
           {:else}
-            {$t("status.loaded")}
+            &nbsp;
           {/if}
         </div>
       </div>
@@ -398,6 +397,7 @@
         class="fav glass"
         class:on={$favourites.includes(meta.url)}
         on:click={toggleFavourite}
+        aria-label="Избранное"
       >
         <Icon name={$favourites.includes(meta.url) ? "heart-filled" : "heart"} size={16} />
       </button>
@@ -521,23 +521,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-  }
-  .back {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 14px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 0;
-    border-radius: var(--r-pill);
-    cursor: pointer;
-    color: var(--fg);
-    font-size: 12px;
-    transition: transform 0.25s var(--spring-soft), background 0.2s ease;
-  }
-  .back:hover {
-    background: rgba(255, 255, 255, 0.1);
-    transform: translateX(-2px);
+    min-height: 40px;
   }
   .title-block {
     flex: 1;

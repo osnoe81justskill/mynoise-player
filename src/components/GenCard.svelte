@@ -103,7 +103,11 @@
         />
       {/if}
     {:else}
-      <div class="fallback" style:--h={(entry.name.length * 47) % 360}>
+      <!-- Monochrome glass placeholder: no per-card rainbow fills, no
+           shouting colour. Just a soft liquid-glass tile with the
+           generator's first letter so the card still reads from a
+           distance. Expensive silence > cheap colour. -->
+      <div class="fallback">
         <span class="letter">{entry.name.trim().charAt(0).toUpperCase()}</span>
       </div>
     {/if}
@@ -205,21 +209,28 @@
     );
     pointer-events: none;
   }
+  /* Monochrome glass — no hue rotation, no colour. Vertical "liquid
+     glass" gradient approximating the user's CSS sketch. */
   .fallback {
-    background: linear-gradient(
-      135deg,
-      hsl(var(--h), 72%, 52%),
-      hsl(calc(var(--h) + 40), 72%, 28%)
-    );
+    background:
+      linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.06) 0%,
+        rgba(255, 255, 255, 0.02) 45%,
+        rgba(0, 0, 0, 0.18) 100%
+      ),
+      #1a1d24;
     display: flex;
     align-items: center;
     justify-content: center;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
   .letter {
-    font-size: 40px;
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.78);
-    text-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+    font-size: 36px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.28);
+    letter-spacing: -0.03em;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
   }
 
   .meta {
@@ -280,6 +291,5 @@
   }
   .fav.on {
     color: var(--accent-green);
-    box-shadow: 0 0 10px color-mix(in oklab, var(--accent-green) 40%, transparent);
   }
 </style>

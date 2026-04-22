@@ -62,32 +62,25 @@
       rgba(0, 0, 0, 0.78) 100%
     );
   }
+  /* Library mode — only a bottom veil so cards near the floor stay
+     readable. NO top darkening per user direction. */
   .mode-library .scrim {
     position: absolute;
     inset: 0;
-    background:
-      radial-gradient(
-        150% 100% at 50% 0%,
-        rgba(0, 0, 0, 0) 0%,
-        rgba(0, 0, 0, 0.35) 60%,
-        rgba(0, 0, 0, 0.72) 100%
-      ),
-      linear-gradient(
-        180deg,
-        rgba(0, 0, 0, 0.15) 0%,
-        rgba(0, 0, 0, 0) 30%,
-        rgba(0, 0, 0, 0) 65%,
-        rgba(0, 0, 0, 0.55) 100%
-      );
+    background: linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0) 0%,
+      rgba(0, 0, 0, 0) 62%,
+      rgba(0, 0, 0, 0.48) 100%
+    );
   }
   [data-theme="light"] .mode-library .scrim {
-    background:
-      radial-gradient(
-        150% 100% at 50% 0%,
-        rgba(255, 255, 255, 0.05) 0%,
-        rgba(255, 255, 255, 0.15) 60%,
-        rgba(255, 255, 255, 0.45) 100%
-      );
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 255, 255, 0) 65%,
+      rgba(255, 255, 255, 0.4) 100%
+    );
   }
   [data-theme="light"] .mode-player .scrim {
     background: linear-gradient(

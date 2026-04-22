@@ -296,16 +296,16 @@
   .grip.horizontal {
     flex-direction: row;
   }
+  /* Subtle Liquid-Glass grip — no glow, just a soft monochrome mark to
+     signal "you can grab me and throw me back". */
   .grip i {
-    width: 4px;
-    height: 4px;
+    width: 3.5px;
+    height: 3.5px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.92);
-    box-shadow: 0 0 6px rgba(255, 255, 255, 0.3);
+    background: rgba(255, 255, 255, 0.55);
   }
   .handle:hover .grip {
-    opacity: 1;
-    transform: scale(1.15);
+    opacity: 0.85;
   }
 
   .body {

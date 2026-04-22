@@ -1,19 +1,20 @@
 /**
  * Bundled backgrounds.
  *
- * The user asked for a set of lofi-engine-style moods that ship with the
- * app. Lofi-engine's own artwork is AGPL-3.0 and not safe to re-distribute
- * under our own licence, so we render the moods ourselves as SVG data
- * URIs — pure gradients layered over subtle noise. They work at any
- * resolution, add no binary weight to the bundle, and can be tinted at
- * runtime.
+ * "Sakura Pagoda" is a user-supplied illustration bundled at build time
+ * via Vite's `?url` import — it becomes part of the binary, no network
+ * fetch needed. The remaining moods are rendered as SVG data URIs — pure
+ * gradients over fractal noise. They work at any resolution, add almost
+ * no binary weight, and can be tinted at runtime.
  *
  * Each entry exposes:
  *  – `id`       stable key for settings persistence
  *  – `name`     display label in Settings
  *  – `preview`  CSS background value for the Settings thumbnail
- *  – `src`      data-URI used as the actual <BgLayer> image
+ *  – `src`      image URL used as the actual <BgLayer> image
  */
+
+import sakuraPagodaUrl from "../../assets/backgrounds/sakura-pagoda.jpg";
 
 interface BundledBg {
   id: string;
@@ -51,6 +52,12 @@ function cssGrad(stops: Array<[string, number]>, angleDeg = 165): string {
 }
 
 export const BUNDLED_BACKGROUNDS: BundledBg[] = [
+  {
+    id: "sakura-pagoda",
+    name: "Sakura Pagoda",
+    preview: `url(${sakuraPagodaUrl}) center/cover no-repeat`,
+    src: sakuraPagodaUrl,
+  },
   {
     id: "aurora",
     name: "Aurora",

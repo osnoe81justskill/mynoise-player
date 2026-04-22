@@ -109,6 +109,9 @@
   .track:hover {
     transform: translateY(-2px);
   }
+  /* Monochrome Liquid-Glass fill — no per-band rainbow. The 10 bars
+     read as a single quiet instrument; position along the x-axis tells
+     the user what frequency they're touching, not colour. */
   .fill {
     position: absolute;
     bottom: 0;
@@ -117,12 +120,13 @@
     width: 100%;
     background: linear-gradient(
       180deg,
-      color-mix(in oklab, var(--band-color) 96%, white),
-      color-mix(in oklab, var(--band-color) 70%, black)
+      rgba(255, 255, 255, 0.55) 0%,
+      rgba(255, 255, 255, 0.22) 45%,
+      rgba(255, 255, 255, 0.1) 100%
     );
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.45),
-      0 -10px 22px color-mix(in oklab, var(--band-color) 35%, transparent);
+      inset 0 1px 0 rgba(255, 255, 255, 0.4),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.06);
     transition: height 0.12s ease-out;
     border-radius: inherit;
   }
@@ -130,18 +134,18 @@
     position: absolute;
     left: 50%;
     transform: translateX(-50%);
-    width: 14px;
-    height: 14px;
+    width: 12px;
+    height: 12px;
     border-radius: 999px;
     background: radial-gradient(
-      circle at 30% 30%,
-      #fff 0%,
-      color-mix(in oklab, var(--band-color) 90%, white) 60%,
-      color-mix(in oklab, var(--band-color) 55%, black) 100%
+      circle at 32% 30%,
+      rgba(255, 255, 255, 0.95) 0%,
+      rgba(255, 255, 255, 0.65) 55%,
+      rgba(255, 255, 255, 0.3) 100%
     );
     box-shadow:
-      0 2px 6px rgba(0, 0, 0, 0.35),
-      0 0 0 2px rgba(0, 0, 0, 0.12);
+      0 2px 5px rgba(0, 0, 0, 0.4),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.18);
     transition: bottom 0.12s ease-out;
   }
   .label {

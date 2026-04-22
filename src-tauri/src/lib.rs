@@ -219,6 +219,29 @@ fn open_folder(path: String, roots: State<'_, AllowedRoots>) -> Result<(), Strin
     open::that(&p).map_err(|e| e.to_string())
 }
 
+/// Ask DWM to round the OS window's corners so the CSS squircle on
+/// `#app` aligns with the real window geometry. Win 11 only — on older
+/// Windows the DWM attribute is silently ignored.
+#[cfg(windows)]
+fn apply_win11_round(w: &tauri::WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    };
+
+    let Ok(handle) = w.hwnd() else { return };
+    let hwnd = HWND(handle.0 as _);
+    let pref = DWMWCP_ROUND;
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &pref as *const _ as *const _,
+            std::mem::size_of_val(&pref) as u32,
+        );
+    }
+}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show / Hide", true, None::<&str>)?;
     let play = MenuItem::with_id(app, "play", "Play / Pause", true, None::<&str>)?;
@@ -302,6 +325,14 @@ pub fn run() {
                         }
                     }
                 }
+            }
+            // Ask DWM to round the *OS* window corners (Win 11+). Without
+            // this, `decorations: false` + CSS `border-radius` leaves the
+            // DWM shadow rectangular and the user perceives "sharp" edges
+            // around the app. No-op on macOS / Linux / Win 10.
+            #[cfg(windows)]
+            if let Some(w) = app.get_webview_window("main") {
+                apply_win11_round(&w);
             }
             Ok(())
         })

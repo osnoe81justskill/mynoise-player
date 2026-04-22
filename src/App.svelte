@@ -48,8 +48,14 @@
     if ($settings.language !== "auto") setLang($settings.language);
     setCachePolicy($settings.cache);
     // Re-register any permanent-cache path the user picked in a prior
-    // session so Rust side accepts read/write calls for it.
-    if (isTauri() && $settings.cache.mode === "permanent") {
+    // session so Rust side accepts read/write calls for it. Defensive
+    // `?.` in case a freshly-upgraded install still has a legacy
+    // settings blob without the new `cache` field.
+    if (
+      isTauri() &&
+      $settings.cache?.mode === "permanent" &&
+      $settings.cache?.path
+    ) {
       try {
         await invoke("register_cache_dir", { path: $settings.cache.path });
       } catch (e) {
@@ -181,24 +187,13 @@
   .rbtn:hover {
     color: var(--fg);
     background: rgba(255, 255, 255, 0.06);
-    transform: scale(1.05);
   }
+  /* Active = quiet glass tile. No glow, no accent shadow, no "light-up".
+     The thin inner hairline does all the work. */
   .rbtn.active {
-    color: var(--accent-green);
+    color: var(--fg);
     background: rgba(255, 255, 255, 0.08);
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.1),
-      0 4px 14px color-mix(in oklab, var(--accent-green) 18%, transparent);
-  }
-  .rbtn.active::after {
-    content: "";
-    position: absolute;
-    right: -4px;
-    width: 3px;
-    height: 18px;
-    border-radius: 3px;
-    background: var(--accent-green);
-    box-shadow: 0 0 8px color-mix(in oklab, var(--accent-green) 50%, transparent);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
   }
   .spacer {
     flex: 1;
