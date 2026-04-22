@@ -30,6 +30,8 @@
     setFavouriteUrls,
   } from "$lib/audio/bufferCache";
   import { favourites } from "$lib/store/generator";
+  import { isTauri } from "$lib/tauri";
+  import { invoke } from "@tauri-apps/api/core";
 
   type Overlay = "library" | "settings" | null;
 
@@ -41,10 +43,19 @@
     overlay = null;
   }
 
-  onMount(() => {
+  onMount(async () => {
     applySettingsToRoot($settings);
     if ($settings.language !== "auto") setLang($settings.language);
     setCachePolicy($settings.cache);
+    // Re-register any permanent-cache path the user picked in a prior
+    // session so Rust side accepts read/write calls for it.
+    if (isTauri() && $settings.cache.mode === "permanent") {
+      try {
+        await invoke("register_cache_dir", { path: $settings.cache.path });
+      } catch (e) {
+        console.warn("re-register cache dir failed", e);
+      }
+    }
     if ($settings.lastGeneratorUrl) {
       openGenerator($settings.lastGeneratorUrl);
     }
@@ -57,16 +68,19 @@
     if ($settings.language !== "auto") setLang($settings.language);
   }
 
-  // Background priority: pinned custom > generator's own > nothing.
-  $: bgSrc =
-    $settings.pinBackground && $settings.customBackground
-      ? ""
-      : $currentGenerator?.bgImage ?? "";
-  $: bgCustom = $settings.customBackground ?? null;
-
   /** The stage is Player whenever the user has picked a generator —
    *  Library becomes an overlay (no more "navigation kills the music"). */
   $: showPlayer = selectedUrl !== null;
+
+  // Background priority:
+  //  • If `pinBackground` is on and the user has a custom picture,
+  //    that picture takes over everywhere.
+  //  • On the Library stage we always show the custom picture if any
+  //    (no generator is active yet).
+  //  • Otherwise show the generator's own bgImage.
+  $: useCustom = !!$settings.customBackground && ($settings.pinBackground || !showPlayer);
+  $: bgCustom = useCustom ? $settings.customBackground : null;
+  $: bgSrc = useCustom ? "" : $currentGenerator?.bgImage ?? "";
 </script>
 
 <BgLayer

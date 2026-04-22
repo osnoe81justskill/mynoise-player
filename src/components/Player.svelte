@@ -6,6 +6,7 @@
     getCurrentGeneratorUrl,
     setCurrentGeneratorUrl,
   } from "$lib/audio/engineSingleton";
+  import { setLoadingGenerator } from "$lib/audio/bufferCache";
   import { SliderAnimator, type AnimMode } from "$lib/audio/animator";
   import { FadeTimer } from "$lib/timers/fadeTimer";
   import { MeditationBell } from "$lib/timers/bell";
@@ -94,9 +95,23 @@
       engine.addEventListener("load:progress", onLoadProgress);
       engine.addEventListener("load:error", onLoadError);
 
+      // Tell the stem cache which generator's stems are about to be
+      // downloaded — drives the favouritesOnly policy decision.
+      setLoadingGenerator(url);
+
       const m = await parseGenerator(url, { fetch: fetchPage });
       meta = m;
       currentGenerator.set(m);
+
+      // Reset UI-side shaping state so the rack doesn't carry values
+      // from a previous soundscape (engine.load also wipes its own
+      // tapeSpeed/playbackFactor/stereoWidth, but we still need to
+      // repaint the bound controls).
+      tapeSpeed = 1;
+      semitones = 0;
+      stereoWidth = "normal";
+      animEnabled = false;
+      animator?.stop();
 
       const preferOgg = (() => {
         try {
@@ -134,9 +149,11 @@
       engine.play();
       playing = true;
       loading = false;
+      setLoadingGenerator(null);
     } catch (e) {
       errorMsg = e instanceof Error ? e.message : String(e);
       loading = false;
+      setLoadingGenerator(null);
     }
   }
 

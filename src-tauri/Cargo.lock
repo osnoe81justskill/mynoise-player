@@ -2047,10 +2047,11 @@ dependencies = [
 
 [[package]]
 name = "mynoise-player"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "directories",
+ "open",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

@@ -103,6 +103,14 @@
     if (!isTauri()) return;
     const picked = await pickFile({ directory: true, multiple: false });
     if (typeof picked === "string") {
+      // Register the picked folder with the Rust side so subsequent
+      // write_cache_file / read_cache_file commands accept it.
+      try {
+        await invoke("register_cache_dir", { path: picked });
+      } catch (e) {
+        console.warn("register_cache_dir failed", e);
+        return;
+      }
       settings.update((s) => ({
         ...s,
         cache: { mode: "permanent", path: picked },

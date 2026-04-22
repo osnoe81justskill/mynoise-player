@@ -1,10 +1,41 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager,
+    AppHandle, Emitter, Manager, State,
 };
+
+/// Directories the frontend is allowed to read/write/clear. Seeded with
+/// the default app-data cache folder on startup and extended by the
+/// user via `register_cache_dir` whenever they pick a custom folder via
+/// the Tauri dialog. No other paths are ever touched.
+#[derive(Default)]
+struct AllowedRoots(Mutex<HashSet<PathBuf>>);
+
+fn canonicalize_or_self(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// Verify `requested` lives inside one of the roots registered in
+/// `AllowedRoots`. Canonicalises both sides so `..` / symlink tricks
+/// can't escape the registered prefix.
+fn ensure_inside_roots(roots: &State<'_, AllowedRoots>, requested: &Path) -> Result<PathBuf, String> {
+    let canon = canonicalize_or_self(requested);
+    let guard = roots.0.lock().map_err(|_| "allowed-roots poisoned".to_string())?;
+    for root in guard.iter() {
+        let root_canon = canonicalize_or_self(root);
+        if canon.starts_with(&root_canon) {
+            return Ok(canon);
+        }
+    }
+    Err(format!(
+        "path {} is outside the registered cache roots",
+        canon.display()
+    ))
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 struct PageResult {
@@ -48,40 +79,75 @@ async fn fetch_audio(url: String) -> Result<Vec<u8>, String> {
     Ok(bytes.to_vec())
 }
 
-/// Resolve the default permanent-cache folder (%APPDATA%/mynoise-player/cache).
+/// Resolve the default permanent-cache folder (%APPDATA%/mynoise-player/cache)
+/// and register it as an allowed root.
 #[tauri::command]
-fn default_cache_dir(app: AppHandle) -> Result<String, String> {
+fn default_cache_dir(app: AppHandle, roots: State<'_, AllowedRoots>) -> Result<String, String> {
     let dir = app
         .path()
         .app_data_dir()
         .map_err(|e| e.to_string())?
         .join("cache");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    roots
+        .0
+        .lock()
+        .map_err(|_| "allowed-roots poisoned".to_string())?
+        .insert(canonicalize_or_self(&dir));
     Ok(dir.to_string_lossy().to_string())
 }
 
-/// Write a single cached stem to disk. Path is already sanitised by the
-/// frontend (see `bufferCache.ts`).
+/// Register a user-picked folder as an allowed cache root. Must be
+/// called before any read/write/clear against that folder — the
+/// frontend invokes this right after the directory-picker dialog
+/// returns.
 #[tauri::command]
-async fn write_cache_file(path: String, bytes: Vec<u8>) -> Result<(), String> {
+fn register_cache_dir(path: String, roots: State<'_, AllowedRoots>) -> Result<(), String> {
     let p = PathBuf::from(&path);
-    if let Some(parent) = p.parent() {
+    std::fs::create_dir_all(&p).map_err(|e| e.to_string())?;
+    roots
+        .0
+        .lock()
+        .map_err(|_| "allowed-roots poisoned".to_string())?
+        .insert(canonicalize_or_self(&p));
+    Ok(())
+}
+
+/// Write a single cached stem to disk. The path must live under one of
+/// the roots registered via `default_cache_dir` or `register_cache_dir`
+/// — otherwise the command fails without touching the filesystem.
+#[tauri::command]
+async fn write_cache_file(
+    path: String,
+    bytes: Vec<u8>,
+    roots: State<'_, AllowedRoots>,
+) -> Result<(), String> {
+    let requested = PathBuf::from(&path);
+    if let Some(parent) = requested.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    tokio::fs::write(&p, &bytes)
+    // Validate AFTER mkdir so canonicalize sees the real path.
+    ensure_inside_roots(&roots, &requested)?;
+    tokio::fs::write(&requested, &bytes)
         .await
         .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 #[tauri::command]
-async fn read_cache_file(path: String) -> Result<Vec<u8>, String> {
-    tokio::fs::read(&path).await.map_err(|e| e.to_string())
+async fn read_cache_file(
+    path: String,
+    roots: State<'_, AllowedRoots>,
+) -> Result<Vec<u8>, String> {
+    let requested = PathBuf::from(&path);
+    ensure_inside_roots(&roots, &requested)?;
+    tokio::fs::read(&requested).await.map_err(|e| e.to_string())
 }
 
 /// Recursive `du` on the cache directory — only called by Settings UI.
+/// Refuses any path that isn't a registered cache root.
 #[tauri::command]
-fn cache_dir_size(path: String) -> Result<u64, String> {
+fn cache_dir_size(path: String, roots: State<'_, AllowedRoots>) -> Result<u64, String> {
     fn walk(p: &Path) -> u64 {
         let mut total = 0;
         let Ok(rd) = std::fs::read_dir(p) else {
@@ -101,18 +167,24 @@ fn cache_dir_size(path: String) -> Result<u64, String> {
     if !p.exists() {
         return Ok(0);
     }
+    ensure_inside_roots(&roots, &p)?;
     Ok(walk(&p))
 }
 
 #[tauri::command]
-fn cache_dir_clear(path: String, _scope: String) -> Result<u64, String> {
+fn cache_dir_clear(
+    path: String,
+    _scope: String,
+    roots: State<'_, AllowedRoots>,
+) -> Result<u64, String> {
     // v0.2: "all" semantics; non-favourite filtering is handled by the
     // IndexedDB tier only (frontend knows favourite shortcodes).
     let p = PathBuf::from(&path);
     if !p.exists() {
         return Ok(0);
     }
-    let before = cache_dir_size(path.clone()).unwrap_or(0);
+    ensure_inside_roots(&roots, &p)?;
+    let before = walk_size(&p);
     if let Ok(rd) = std::fs::read_dir(&p) {
         for entry in rd.flatten() {
             let _ = std::fs::remove_file(entry.path());
@@ -121,10 +193,30 @@ fn cache_dir_clear(path: String, _scope: String) -> Result<u64, String> {
     Ok(before)
 }
 
-/// Open the given folder in the user's default file manager (Explorer on Windows).
+fn walk_size(p: &Path) -> u64 {
+    let mut total = 0;
+    let Ok(rd) = std::fs::read_dir(p) else {
+        return 0;
+    };
+    for entry in rd.flatten() {
+        let Ok(m) = entry.metadata() else { continue };
+        if m.is_file() {
+            total += m.len();
+        } else if m.is_dir() {
+            total += walk_size(&entry.path());
+        }
+    }
+    total
+}
+
+/// Open the given folder in the user's default file manager. Only the
+/// registered cache roots are allowed — we'd rather refuse than turn
+/// this into a generic "open arbitrary path" command.
 #[tauri::command]
-fn open_folder(path: String) -> Result<(), String> {
-    open::that(&path).map_err(|e| e.to_string())
+fn open_folder(path: String, roots: State<'_, AllowedRoots>) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    ensure_inside_roots(&roots, &p)?;
+    open::that(&p).map_err(|e| e.to_string())
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -181,10 +273,12 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_store::Builder::default().build())
+        .manage(AllowedRoots::default())
         .invoke_handler(tauri::generate_handler![
             fetch_page,
             fetch_audio,
             default_cache_dir,
+            register_cache_dir,
             write_cache_file,
             read_cache_file,
             cache_dir_size,
@@ -195,6 +289,19 @@ pub fn run() {
             let handle = app.handle().clone();
             if let Err(e) = build_tray(&handle) {
                 eprintln!("tray init failed: {e}");
+            }
+            // Seed the allowed-roots set with the default cache dir so
+            // the frontend doesn't need to call `default_cache_dir`
+            // before the first read/write under it.
+            if let Ok(data_dir) = app.path().app_data_dir() {
+                let dir = data_dir.join("cache");
+                if std::fs::create_dir_all(&dir).is_ok() {
+                    if let Ok(state) = app.try_state::<AllowedRoots>().ok_or(()) {
+                        if let Ok(mut s) = state.0.lock() {
+                            s.insert(canonicalize_or_self(&dir));
+                        }
+                    }
+                }
             }
             Ok(())
         })

@@ -111,10 +111,22 @@ export class NoiseEngine extends EventTarget {
     }
   }
 
+  /** Reset audio-shaping state (tape speed, pitch, stereo). Called
+   *  implicitly from `load` so that carrying the engine singleton across
+   *  generators never leaks playback-rate / panning from a previous
+   *  soundscape. Callers can also invoke this directly. */
+  resetPlaybackState(): void {
+    this.tapeSpeed = 1;
+    this.playbackFactor = new Array(10).fill(1);
+    this.setStereoWidth("normal");
+    this.applyPlaybackFactorsToRunning();
+  }
+
   /** Load a generator: fetch 20 stems, decode, and stash in buffers. */
   async load(meta: GeneratorMeta, urls: AudioStemUrls): Promise<void> {
     this.setState("loading");
     this.stop();
+    this.resetPlaybackState();
     this.stretch = meta.stretch.slice();
 
     const total = 20;

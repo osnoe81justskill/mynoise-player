@@ -64,12 +64,21 @@
     dispatch("volume", Math.max(0, Math.min(1, volume + step)));
   }
 
-  function onDocClick(e: MouseEvent) {
-    if (!volRef) return;
-    if (!volRef.contains(e.target as Node)) volOpen = false;
-  }
-  $: if (volOpen) {
-    window.addEventListener("mousedown", onDocClick, { once: true });
+  /** Keep a handler reference so we can remove it again when the
+   *  popover closes for any reason. Using `{ once: true }` didn't work
+   *  because an inside-click fired the listener without closing the
+   *  popover, leaving no listener for the eventual outside-click. */
+  let volOutsideHandler: ((e: MouseEvent) => void) | null = null;
+  $: {
+    if (volOpen && !volOutsideHandler) {
+      volOutsideHandler = (e: MouseEvent) => {
+        if (!volRef || !volRef.contains(e.target as Node)) volOpen = false;
+      };
+      window.addEventListener("mousedown", volOutsideHandler);
+    } else if (!volOpen && volOutsideHandler) {
+      window.removeEventListener("mousedown", volOutsideHandler);
+      volOutsideHandler = null;
+    }
   }
 </script>
 

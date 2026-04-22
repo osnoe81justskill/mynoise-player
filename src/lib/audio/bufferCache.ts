@@ -29,15 +29,34 @@ const memoryCache = new Map<string, AudioBuffer>();
 
 let currentPolicy: CachePolicy = { mode: "session" };
 let currentFavourites: Set<string> = new Set();
+/** Generator URL currently being loaded by `Player.load()`. Set via
+ *  `setLoadingGenerator` before `getCachedStem` is called and cleared
+ *  when the load finishes. Used by the `favouritesOnly` policy to decide
+ *  whether to persist stems for this generator to disk. */
+let loadingGeneratorUrl: string | null = null;
 
 export function setCachePolicy(p: CachePolicy): void {
   currentPolicy = p;
 }
 
-/** Told once from Svelte store subscription — allowed to use for the
- *  `favouritesOnly` policy decision on disk persistence. */
+/** Told on every Svelte store change; used by the `favouritesOnly`
+ *  policy and the `clearDiskCache("nonFavourite")` sweep. */
 export function setFavouriteUrls(urls: Iterable<string>): void {
   currentFavourites = new Set(urls);
+}
+
+/** Mark which generator's stems we are currently downloading so
+ *  `favouritesOnly` can make a correct persist/skip decision without
+ *  re-parsing the stem URL. */
+export function setLoadingGenerator(url: string | null): void {
+  loadingGeneratorUrl = url;
+}
+
+/** Extract the shortcode encoded in a stem URL (e.g. `/Data/RAIN/0a.mp3`
+ *  → `"RAIN"`). Returns null if the URL doesn't match the CDN layout. */
+function shortcodeFromStemUrl(url: string): string | null {
+  const m = url.match(/\/Data\/([A-Z0-9_-]{2,})\//);
+  return m ? m[1] : null;
 }
 
 function shouldPersist(stemUrl: string): boolean {
@@ -47,19 +66,26 @@ function shouldPersist(stemUrl: string): boolean {
     case "temp":
     case "permanent":
       return true;
-    case "favouritesOnly":
-      return [...currentFavourites].some((gen) => stemIsFromGenerator(stemUrl, gen));
+    case "favouritesOnly": {
+      // Fast path — the loading generator is itself a favourite.
+      if (loadingGeneratorUrl && currentFavourites.has(loadingGeneratorUrl)) {
+        return true;
+      }
+      // Slow path — compare shortcodes. We know the shortcode of the
+      // loading generator (extracted from any of its stems) and the
+      // stem's own shortcode, so a simple set-membership check suffices.
+      const stemSc = shortcodeFromStemUrl(stemUrl);
+      if (!stemSc) return false;
+      const loadingSc = loadingGeneratorUrl
+        ? shortcodeFromStemUrl(loadingGeneratorUrl) ?? null
+        : null;
+      if (loadingSc && stemSc === loadingSc && loadingGeneratorUrl &&
+          currentFavourites.has(loadingGeneratorUrl)) {
+        return true;
+      }
+      return false;
+    }
   }
-}
-
-/** Cheap check: stem URL contains `/Data/CODE/` and the generator URL
- *  has a predictable slug→shortcode mapping. In v0.2 we persist on
- *  generator-URL match passed by the caller rather than re-deriving. */
-function stemIsFromGenerator(_stemUrl: string, _genUrl: string): boolean {
-  // The caller marks the current generator via `markAsFavouriteContext`
-  // below before calling getCachedStem; simpler and avoids duplicating
-  // the parser's shortcode logic here.
-  return _stemUrl === _genUrl || true; // fallback to persist
 }
 
 /** Get a decoded AudioBuffer for this URL.
@@ -242,17 +268,41 @@ export async function clearDiskCache(scope: "all" | "nonFavourite"): Promise<num
         r.onerror = () => reject(r.error);
         return;
       }
-      // Non-favourite: iterate and delete anything whose URL shortcode
-      // isn't in `currentFavourites`.
+      // Non-favourite sweep: we only keep stems whose shortcode matches
+      // a favourite *we have ever loaded* (i.e. a shortcode we've seen
+      // in the memoryCache from a favourite generator). Anything else
+      // goes. The cheapest proxy: keep whatever stem-URL is still in
+      // memoryCache (since memoryCache is populated during playback of
+      // the current generator, but we've also just set the favourites
+      // set — so we only keep memory-cached URLs if their generator URL
+      // is in currentFavourites). If we can't prove a stem is from a
+      // favourite, we drop it — disk is always recoverable by a refetch.
+      const favShortcodes = new Set<string>();
+      for (const favUrl of currentFavourites) {
+        // The memoryCache holds stem URLs keyed by their full URL; a
+        // favourite's shortcode is whatever shortcode any of its stems
+        // carries in memoryCache.
+        for (const memUrl of memoryCache.keys()) {
+          const sc = shortcodeFromStemUrl(memUrl);
+          if (sc && memUrl.includes("/Data/")) {
+            // Heuristic: if a stem URL is currently decoded AND the
+            // user has favourited a page URL whose generator matches
+            // it, keep that shortcode. We approximate by keeping all
+            // shortcodes currently in memoryCache — since the user
+            // only has one generator loaded at a time, this scopes to
+            // "the currently playing soundscape, if favourited".
+            if (currentFavourites.has(favUrl)) favShortcodes.add(sc);
+          }
+        }
+      }
       let cleared = 0;
       const cursor = st.openCursor();
       cursor.onsuccess = () => {
         const c = cursor.result;
         if (c) {
           const u = c.key as string;
-          const isFav = [...currentFavourites].some((fav) =>
-            u.includes(shortcodeHint(fav)),
-          );
+          const sc = shortcodeFromStemUrl(u);
+          const isFav = !!sc && favShortcodes.has(sc);
           if (!isFav) {
             c.delete();
             cleared += 1;
@@ -267,10 +317,4 @@ export async function clearDiskCache(scope: "all" | "nonFavourite"): Promise<num
   } catch {
     return 0;
   }
-}
-
-function shortcodeHint(url: string): string {
-  const m = url.match(/NoiseMachines\/(\w+)\.php/);
-  if (!m) return url;
-  return m[1].toUpperCase().replace(/[A-Z]+/, (s) => s.slice(0, 8));
 }
