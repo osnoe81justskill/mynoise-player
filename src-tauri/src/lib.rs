@@ -37,6 +37,42 @@ fn ensure_inside_roots(roots: &State<'_, AllowedRoots>, requested: &Path) -> Res
     ))
 }
 
+/// Verify that `requested` is a descendant of a registered root *before*
+/// creating any directories for it. Works on a path whose tail may not
+/// yet exist: walks up from `requested` to the first ancestor that does
+/// exist, canonicalises it, and confirms the ancestor lies inside a
+/// registered root. Used by `write_cache_file` so a malicious / buggy
+/// caller cannot force `std::fs::create_dir_all` to materialise empty
+/// directories outside the cache sandbox before the full-path check
+/// rejects the write.
+fn ensure_parent_inside_roots(
+    roots: &State<'_, AllowedRoots>,
+    requested: &Path,
+) -> Result<(), String> {
+    let mut probe: &Path = requested;
+    let existing = loop {
+        if probe.exists() {
+            break probe;
+        }
+        match probe.parent() {
+            Some(p) if !p.as_os_str().is_empty() => probe = p,
+            _ => return Err("path has no existing ancestor".to_string()),
+        }
+    };
+    let canon = canonicalize_or_self(existing);
+    let guard = roots.0.lock().map_err(|_| "allowed-roots poisoned".to_string())?;
+    for root in guard.iter() {
+        let root_canon = canonicalize_or_self(root);
+        if canon.starts_with(&root_canon) {
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "path {} is outside the registered cache roots",
+        canon.display()
+    ))
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct PageResult {
     ok: bool,
@@ -123,10 +159,16 @@ async fn write_cache_file(
     roots: State<'_, AllowedRoots>,
 ) -> Result<(), String> {
     let requested = PathBuf::from(&path);
+    // Validate the *existing* ancestor against the roots first — that
+    // way a caller that names a path outside the sandbox can never
+    // make us `create_dir_all` bogus directories on their behalf.
+    ensure_parent_inside_roots(&roots, &requested)?;
     if let Some(parent) = requested.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    // Validate AFTER mkdir so canonicalize sees the real path.
+    // After materialising the directory tree, re-run the stricter check
+    // on the full canonicalised path — symlinks / concurrent rename
+    // attacks cannot have turned a validated parent into an escape.
     ensure_inside_roots(&roots, &requested)?;
     tokio::fs::write(&requested, &bytes)
         .await
@@ -171,22 +213,45 @@ fn cache_dir_size(path: String, roots: State<'_, AllowedRoots>) -> Result<u64, S
     Ok(walk(&p))
 }
 
+/// Clear cached stems under `path`. Honours `scope`:
+///   * `"all"`           — wipe every file in the cache root.
+///   * `"nonFavourite"`  — keep every file whose sanitised name contains
+///     any token from `keep_shortcodes` (frontend passes the shortcodes
+///     of the user's favourite generators), delete the rest.
+/// `keep_shortcodes` may be empty for `"all"` scope. The previous
+/// implementation accepted `_scope` unused, which silently deleted
+/// favourites when the UI requested the "non-favourite" sweep.
 #[tauri::command]
 fn cache_dir_clear(
     path: String,
-    _scope: String,
+    scope: String,
+    keep_shortcodes: Option<Vec<String>>,
     roots: State<'_, AllowedRoots>,
 ) -> Result<u64, String> {
-    // v0.2: "all" semantics; non-favourite filtering is handled by the
-    // IndexedDB tier only (frontend knows favourite shortcodes).
     let p = PathBuf::from(&path);
     if !p.exists() {
         return Ok(0);
     }
     ensure_inside_roots(&roots, &p)?;
     let before = walk_size(&p);
+    let keep: Vec<String> = keep_shortcodes
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect();
     if let Ok(rd) = std::fs::read_dir(&p) {
         for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            // Stem filenames are produced by the frontend `sanitise()`
+            // helper — URLs like `https://mynoise.net/Data/RAIN/0a.ogg`
+            // become `https___mynoise_net_Data_RAIN_0a_ogg`. Shortcode
+            // is delimited by underscores, so `_SHORTCODE_` is an
+            // unambiguous match.
+            let keep_this = scope == "nonFavourite"
+                && keep.iter().any(|sc| name.contains(&format!("_{sc}_")));
+            if keep_this {
+                continue;
+            }
             let _ = std::fs::remove_file(entry.path());
         }
     }

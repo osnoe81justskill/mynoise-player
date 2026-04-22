@@ -253,11 +253,27 @@ export async function diskCacheSize(): Promise<{ bytes: number; count: number }>
 
 export async function clearDiskCache(scope: "all" | "nonFavourite"): Promise<number> {
   if (currentPolicy.mode === "permanent" && isTauri()) {
-    // v0.2: only "all" supported on filesystem backend.
+    // Build the list of shortcodes we want to keep on disk when the
+    // sweep is "non-favourites". Any stem URL we've ever loaded for a
+    // generator the user has favourited contributes its shortcode —
+    // same heuristic used for the IndexedDB tier below. Passing an
+    // empty list with scope="all" makes the Rust side wipe everything.
+    const keepShortcodes: string[] = [];
+    if (scope === "nonFavourite") {
+      const seen = new Set<string>();
+      for (const memUrl of memoryCache.keys()) {
+        const sc = shortcodeFromStemUrl(memUrl);
+        if (sc && !seen.has(sc)) {
+          seen.add(sc);
+          keepShortcodes.push(sc);
+        }
+      }
+    }
     try {
       const size = await invoke<number>("cache_dir_clear", {
         path: currentPolicy.path,
         scope,
+        keepShortcodes,
       });
       return size;
     } catch {
