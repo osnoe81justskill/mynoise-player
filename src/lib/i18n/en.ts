@@ -97,6 +97,7 @@ export const en: Record<string, string> = {
   "settings.backgrounds": "Built-in backgrounds",
   "settings.backgrounds.useSoundscape": "Use soundscape background",
   "settings.backgrounds.pin": "Pin across soundscapes",
+  "settings.backgrounds.postProcess": "Post-process (contrast + bloom)",
   "settings.about": "About",
   "settings.aboutText": "myNoise Player streams the original high-quality tracks from mynoise.net, a site created by Dr. Ir. Stéphane Pigeon. All audio rights belong to their creator. This client is an independent desktop wrapper.",
   "library.empty": "Nothing matches your search.",

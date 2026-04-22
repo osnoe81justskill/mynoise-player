@@ -19,6 +19,11 @@ export interface UserSettings {
   /** Keep playing audio when the user navigates to Library or Settings.
    *  Off by default is cruel — v0.2 defaults to ON. */
   keepPlayingAcrossViews: boolean;
+  /** Opt-in cinematic post-processing for the background image:
+   *  contrast 1.22, saturate 1.25, hue -12°, + a blurred screen-blend
+   *  bloom pass at 0.5 alpha. OFF by default — bright and punchy looks
+   *  are easy to overdo. */
+  bgPostProcess: boolean;
   cache: CachePolicy;
   lastGeneratorUrl: string | null;
   masterVolume: number; // 0..1
@@ -35,6 +40,7 @@ export const DEFAULTS: UserSettings = {
   customLogo: null,
   pinBackground: false,
   keepPlayingAcrossViews: true,
+  bgPostProcess: false,
   cache: { mode: "session" },
   lastGeneratorUrl: null,
   masterVolume: 0.8,

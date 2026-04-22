@@ -3,8 +3,12 @@
   export let values: number[] = [];
   export let labels: string[] = [];
   export let compensation: number[] = [];
+  export let muted: boolean[] = new Array(10).fill(false);
   import { createEventDispatcher } from "svelte";
-  const dispatch = createEventDispatcher<{ change: { index: number; value: number } }>();
+  const dispatch = createEventDispatcher<{
+    change: { index: number; value: number };
+    mute: { index: number; muted: boolean };
+  }>();
   const COLORS = [
     "var(--band-0)",
     "var(--band-1)",
@@ -36,7 +40,9 @@
         color={COLORS[i]}
         index={i}
         compensation={compensation[i] ?? 0}
+        muted={muted[i] ?? false}
         on:change={(e) => dispatch("change", e.detail)}
+        on:mute={(e) => dispatch("mute", e.detail)}
       />
     {/each}
   </div>

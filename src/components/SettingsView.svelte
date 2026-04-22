@@ -269,6 +269,10 @@
           <input type="checkbox" bind:checked={$settings.pinBackground} />
           <span>{$t("settings.backgrounds.pin")}</span>
         </label>
+        <label class="toggle compact">
+          <input type="checkbox" bind:checked={$settings.bgPostProcess} />
+          <span>{$t("settings.backgrounds.postProcess")}</span>
+        </label>
       </div>
 
       <h3>{$t("settings.customLogo")}</h3>
@@ -384,20 +388,25 @@
     color: var(--fg-faint);
     margin: 4px 0 2px;
   }
+  /* Segmented pill. Dark translucent well so the control stays readable
+     over bright/colourful backgrounds instead of going milky-white. */
   .seg {
     display: flex;
     gap: 2px;
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(0, 0, 0, 0.32);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     padding: 3px;
     border-radius: var(--r-pill);
     width: fit-content;
     flex-wrap: wrap;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   }
   .seg button {
     appearance: none;
     border: 0;
     background: transparent;
-    color: var(--fg-dim);
+    color: rgba(255, 255, 255, 0.72);
     padding: 5px 12px;
     font-size: 11px;
     border-radius: var(--r-pill);
@@ -405,12 +414,15 @@
     transition: background 0.22s ease, color 0.22s ease;
   }
   .seg button:hover {
-    color: var(--fg);
-  }
-  .seg button.active {
-    background: rgba(255, 255, 255, 0.12);
     color: #fff;
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  }
+  /* Active chip is a darker, pressed-in pill — no bright white bleed. */
+  .seg button.active {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
   }
   .accent-row {
     display: flex;

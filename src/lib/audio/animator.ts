@@ -21,6 +21,9 @@ export interface AnimatorConfig {
   low: number[];
   /** 10 floats: upper bound profile. */
   high: number[];
+  /** Bands that are switched off. They stay at 0 and are never chosen
+   *  as an "active" target in Solo/Duo/Trio/Quad modes. */
+  muted?: boolean[];
 }
 
 export class SliderAnimator {
@@ -32,6 +35,7 @@ export class SliderAnimator {
     speed: 2,
     low: new Array(10).fill(0),
     high: new Array(10).fill(0.5),
+    muted: new Array(10).fill(false),
   };
   private readonly setLevel: AnimatorInit["setLevel"];
   private readonly getLevel: AnimatorInit["getLevel"];
@@ -62,17 +66,18 @@ export class SliderAnimator {
   }
 
   private baseIntervalMs(): number {
-    // Speed 1..8 → 36s..4.5s between target changes.
-    // We keep the shape of myNoise's 1.35-base exponential but stretch
-    // the absolute interval 3× so even at "×1" the soundscape evolves
-    // slowly and meditatively rather than flitting every few seconds.
+    // Speed 1..8 → ~90s..11s between target changes at ×1.
+    // The curve keeps myNoise's 1.35-base exponential shape but
+    // stretches the absolute interval a further 2.5× vs v0.2 so "x1"
+    // is genuinely meditative instead of nervous.
     const s = clamp(this.cfg.speed, 1, 8);
-    return 36000 / Math.pow(1.35, s);
+    return 90000 / Math.pow(1.35, s);
   }
 
   private pickNewTargets(): void {
     const n = 10;
-    const { mode, low, high } = this.cfg;
+    const { mode, low, high, muted } = this.cfg;
+    const mut = muted ?? new Array(n).fill(false);
     const maxOnes =
       mode === "solo" ? 1 : mode === "duo" ? 2 : mode === "trio" ? 3 : mode === "quad" ? 4 : n;
 
@@ -91,34 +96,43 @@ export class SliderAnimator {
       }
     }
 
-    // Solo/Duo/Trio/Quad: at most N bands at high, others at low.
+    // Solo/Duo/Trio/Quad: at most N bands at high, others at low — pulled
+    // from the set of *non-muted* bands only.
     if (maxOnes < n) {
-      const order = [...Array(n).keys()].sort(() => Math.random() - 0.5);
-      const active = new Set(order.slice(0, maxOnes));
+      const available = [...Array(n).keys()].filter((i) => !mut[i]);
+      const order = available.sort(() => Math.random() - 0.5);
+      const active = new Set(order.slice(0, Math.min(maxOnes, order.length)));
       for (let i = 0; i < n; i++) {
         sampled[i] = active.has(i) ? high[i] ?? 0.5 : low[i] ?? 0;
       }
     }
 
-    for (let i = 0; i < n; i++) this.targets[i] = clamp(sampled[i], 0, 1);
+    // Muted bands are pinned to 0.
+    for (let i = 0; i < n; i++) {
+      this.targets[i] = mut[i] ? 0 : clamp(sampled[i], 0, 1);
+    }
   }
 
   private stepLoop(): void {
     if (!this.running) return;
 
     // Ease toward targets with a smoothing factor dependent on speed.
-    // Reduced to 0.3× of the original so slider motion feels buttery
-    // rather than twitchy — matches the 3× slower interval.
-    const k = 0.0075 * this.cfg.speed;
+    // Halved again vs v0.2 so the glide at ×1 is genuinely slow.
+    const k = 0.004 * this.cfg.speed;
+    const mut = this.cfg.muted ?? new Array(10).fill(false);
     for (let i = 0; i < 10; i++) {
+      if (mut[i]) {
+        // Muted band: snap to 0 without any gradual glide.
+        if (this.getLevel(i) !== 0) this.setLevel(i, 0);
+        continue;
+      }
       const cur = this.getLevel(i);
       const next = cur + (this.targets[i] - cur) * k;
       this.setLevel(i, next);
     }
 
-    // Occasionally pick new targets. The probability is also 3× smaller
-    // than the original, keeping the expected number of beats per second
-    // roughly equal to baseIntervalMs / stepIntervalMs.
+    // Occasionally pick new targets. Probability scales with the
+    // (now 2.5× longer) base interval.
     const stepMs = 50;
     const retargetProb = stepMs / this.baseIntervalMs();
     if (Math.random() < retargetProb) this.pickNewTargets();

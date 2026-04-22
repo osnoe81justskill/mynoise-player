@@ -94,9 +94,13 @@
   custom={bgCustom}
   blur={showPlayer ? 0 : 14}
   bleed={showPlayer ? "player" : "library"}
+  postProcess={$settings.bgPostProcess}
 />
 
-<Titlebar />
+<Titlebar
+  settingsActive={overlay === "settings"}
+  on:settings={() => (overlay = overlay === "settings" ? null : "settings")}
+/>
 
 <main class="main">
   <nav class="rail" aria-label={$t("nav.library")}>
@@ -111,16 +115,6 @@
     </button>
 
     <div class="spacer"></div>
-
-    <button
-      class="rbtn"
-      class:active={overlay === "settings"}
-      on:click={() => (overlay = overlay === "settings" ? null : "settings")}
-      aria-label={$t("nav.settings")}
-      title={$t("nav.settings")}
-    >
-      <Icon name="settings" size={18} />
-    </button>
   </nav>
 
   <div class="stage">

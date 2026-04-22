@@ -14,6 +14,14 @@
    */
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { isTauri } from "$lib/tauri";
+  import Icon from "./glass/Icon.svelte";
+  import { createEventDispatcher } from "svelte";
+  import { t } from "$lib/i18n";
+
+  /** Highlights the gear when its Sheet is open. */
+  export let settingsActive = false;
+
+  const dispatch = createEventDispatcher<{ settings: void }>();
 
   async function win(action: "minimize" | "toggleMaximize" | "close") {
     if (!isTauri()) return;
@@ -51,6 +59,15 @@
   </div>
 
   <div class="right">
+    <button
+      class="tbtn gear"
+      class:active={settingsActive}
+      on:click={() => dispatch("settings")}
+      aria-label={$t("nav.settings")}
+      title={$t("nav.settings")}
+    >
+      <Icon name="settings" size={14} />
+    </button>
     <button class="tbtn" on:click={() => win("minimize")} aria-label="Свернуть">
       <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.4">
         <path d="M1 5h8" />
@@ -127,6 +144,16 @@
   .tbtn:hover {
     background: rgba(255, 255, 255, 0.08);
     color: var(--fg);
+  }
+  .tbtn.gear {
+    width: 26px;
+    height: 24px;
+    margin-right: 6px;
+  }
+  .tbtn.gear.active {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--fg);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
   }
   .tbtn.close:hover {
     background: rgba(220, 70, 70, 0.85);

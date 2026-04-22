@@ -17,14 +17,26 @@
   export let blur = 0;
   /** "player" — no ken-burns, bottom fade only; "library" — vignette. */
   export let bleed: "player" | "library" = "player";
+  /** Opt-in cinematic treatment: contrast/saturate/hue grade + bloom
+   *  pass. Off by default. Matches the Settings > Background toggle. */
+  export let postProcess = false;
 
   $: shown = custom ?? src;
 </script>
 
-<div class="bg" class:mode-player={bleed === "player"} class:mode-library={bleed === "library"} style:--bg-blur={`${blur}px`}>
+<div
+  class="bg"
+  class:mode-player={bleed === "player"}
+  class:mode-library={bleed === "library"}
+  class:post={postProcess}
+  style:--bg-blur={`${blur}px`}
+>
   {#if shown}
     {#key shown}
-      <img class="bg-img" src={shown} alt="" />
+      <img class="bg-img base" src={shown} alt="" />
+      {#if postProcess}
+        <img class="bg-img bloom" src={shown} alt="" aria-hidden="true" />
+      {/if}
     {/key}
   {/if}
   <div class="scrim"></div>
@@ -48,6 +60,17 @@
     filter: blur(var(--bg-blur, 0)) saturate(108%);
     transition: opacity 0.8s ease, filter 0.6s var(--spring-soft);
     will-change: filter;
+  }
+  /* Cinematic grade + bloom (opt-in via Settings > Background). */
+  .bg.post .base {
+    filter: blur(var(--bg-blur, 0)) contrast(1.22) saturate(1.25) hue-rotate(-12deg);
+  }
+  .bg.post .bloom {
+    filter: blur(calc(var(--bg-blur, 0) + 22px)) brightness(1.55) contrast(2)
+      saturate(1.12);
+    mix-blend-mode: screen;
+    opacity: 0.5;
+    pointer-events: none;
   }
 
   .mode-player .scrim {

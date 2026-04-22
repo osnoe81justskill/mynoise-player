@@ -154,29 +154,32 @@
     position: sticky;
     top: 0;
     z-index: 2;
-    padding: 10px 4px 6px;
+    padding: 10px 6px 8px;
     display: flex;
     flex-direction: column;
     gap: 8px;
-    background: rgba(255, 255, 255, 0.01);
-    backdrop-filter: blur(10px) saturate(140%);
-    -webkit-backdrop-filter: blur(10px) saturate(140%);
+    /* Slightly darker well so search + chips stay readable over any
+       generator backdrop (especially the rainbow bloom cases). */
+    background: rgba(0, 0, 0, 0.28);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    border-radius: 12px;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   }
   .library.embedded .head {
-    background: transparent;
-    backdrop-filter: none;
-    padding: 4px 2px 2px;
+    background: rgba(0, 0, 0, 0.24);
+    padding: 6px 6px 4px;
   }
 
   .search-row {
     display: flex;
     align-items: center;
     gap: 8px;
-    color: var(--fg-dim);
+    color: rgba(255, 255, 255, 0.8);
     padding: 6px 12px;
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(0, 0, 0, 0.32);
     border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.08);
     transition: border-color 0.22s ease, background 0.22s ease;
   }
   .search-row:focus-within {
@@ -262,7 +265,7 @@
   .chips button {
     appearance: none;
     background: transparent;
-    color: var(--fg-faint);
+    color: rgba(255, 255, 255, 0.75);
     border: 0;
     font-size: 11px;
     padding: 4px 2px 6px;
@@ -272,9 +275,10 @@
     gap: 4px;
     position: relative;
     transition: color 0.2s ease, transform 0.25s var(--spring-soft);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
   }
   .chips button:hover {
-    color: var(--fg);
+    color: #fff;
     transform: translateY(-1px);
   }
   .chips button::after {
@@ -314,8 +318,9 @@
   .empty {
     text-align: center;
     padding: 40px 0;
-    color: var(--fg-faint);
+    color: rgba(255, 255, 255, 0.82);
     font-size: 13px;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
   }
 
   @keyframes slide-down {

@@ -97,6 +97,7 @@ export const ru: Record<string, string> = {
   "settings.backgrounds": "Встроенные фоны",
   "settings.backgrounds.useSoundscape": "Фон генератора",
   "settings.backgrounds.pin": "Закрепить фон",
+  "settings.backgrounds.postProcess": "Постобработка (контраст + блум)",
   "settings.about": "О программе",
   "settings.aboutText": "myNoise Player стримит оригинальные аудиодорожки с mynoise.net — проекта Dr. Ir. Stéphane Pigeon. Все права на аудио принадлежат автору. Это приложение — независимая настольная обёртка.",
   "library.empty": "Ничего не найдено.",

@@ -247,21 +247,24 @@
     border-radius: var(--r-lg);
     flex-direction: row-reverse;
   }
+  /* Bottom-sheet: handle lives at the *top* of the panel so the user
+     can grab it and throw the sheet back down the way it came from. */
   .sheet.side-bottom {
     left: 8px;
     right: 8px;
     bottom: 8px;
     height: var(--size);
     border-radius: var(--r-lg);
-    flex-direction: column-reverse;
+    flex-direction: column;
   }
+  /* Top-sheet mirrors that — handle at the bottom, throw it up. */
   .sheet.side-top {
     left: 8px;
     right: 8px;
     top: calc(var(--titlebar-h) + 8px);
     height: var(--size);
     border-radius: var(--r-lg);
-    flex-direction: column;
+    flex-direction: column-reverse;
   }
 
   .handle {
@@ -341,9 +344,13 @@
     right: auto;
     left: 10px;
   }
-  .sheet.side-bottom .close,
+  .sheet.side-bottom .close {
+    top: 8px;
+    right: 10px;
+  }
   .sheet.side-top .close {
-    top: 10px;
+    top: auto;
+    bottom: 8px;
     right: 10px;
   }
 </style>

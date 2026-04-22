@@ -54,6 +54,9 @@
   let animEnabled = false;
   let animMode: AnimMode = "soft";
   let animSpeed = 2;
+  /** Per-band mute. A muted band is forced to 0 and is skipped by the
+      animator even while it's running. */
+  let mutedBands: boolean[] = new Array(10).fill(false);
 
   let timerOpen = false;
   let bellOpen = false;
@@ -234,6 +237,7 @@
         speed: animSpeed,
         low: new Array(10).fill(0),
         high: new Array(10).fill(0.7),
+        muted: mutedBands.slice(),
       });
     } else {
       animator.stop();
@@ -241,7 +245,20 @@
   }
 
   function updateAnimConfig() {
-    animator?.update({ mode: animMode, speed: animSpeed });
+    animator?.update({ mode: animMode, speed: animSpeed, muted: mutedBands.slice() });
+  }
+
+  function toggleMute(i: number, m: boolean) {
+    mutedBands = mutedBands.map((v, idx) => (idx === i ? m : v));
+    if (m) {
+      engine?.setLevel(i, 0);
+      bands.update((cur) => {
+        const next = [...cur];
+        next[i] = 0;
+        return next;
+      });
+    }
+    animator?.update({ muted: mutedBands.slice() });
   }
 
   function openTimer() {
@@ -409,7 +426,9 @@
       values={$bands}
       labels={meta?.labels ?? new Array(10).fill("")}
       compensation={compensation}
+      muted={mutedBands}
       on:change={(e) => setBand(e.detail.index, e.detail.value)}
+      on:mute={(e) => toggleMute(e.detail.index, e.detail.muted)}
     />
   </div>
 
@@ -526,18 +545,31 @@
   .title-block {
     flex: 1;
     text-align: center;
+    /* Quiet dark halo behind the title so white text remains legible
+       over bright/colourful backgrounds without needing a full chip. */
+    padding: 4px 12px;
+    border-radius: var(--r-pill);
+    background: radial-gradient(
+      ellipse at center,
+      rgba(0, 0, 0, 0.38) 0%,
+      rgba(0, 0, 0, 0.22) 55%,
+      rgba(0, 0, 0, 0) 100%
+    );
   }
   .title {
     font-size: 15px;
     font-weight: 600;
     letter-spacing: -0.005em;
+    color: #fff;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
   }
   .status {
     font-size: 11px;
-    color: var(--fg-faint);
+    color: rgba(255, 255, 255, 0.72);
     text-transform: uppercase;
     letter-spacing: 0.1em;
     margin-top: 2px;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
   }
   .err {
     color: #ff6e7a;
