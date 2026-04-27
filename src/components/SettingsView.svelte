@@ -541,7 +541,7 @@
     <section class="card span-2 about">
       <h3>{$t("settings.about")}</h3>
       <p>{$t("settings.aboutText")}</p>
-      <p class="mono">myNoise Player · v0.2.5</p>
+      <p class="mono">myNoise Player · v0.2.6</p>
     </section>
   </div>
 </div>

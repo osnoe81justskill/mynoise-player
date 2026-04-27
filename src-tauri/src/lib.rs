@@ -423,8 +423,22 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     // "left-click shows the menu", which is wrong for Windows users —
     // they expect right-click. `show_menu_on_left_click(false)` lets
     // right-click open the menu, and we route left-click ourselves.
+    //
+    // We also set the icon explicitly here. Previously the icon came
+    // from the `trayIcon` block in `tauri.conf.json`, but having both
+    // a conf-defined tray *and* this programmatic one created TWO
+    // tray icons on Windows — the conf one had the image but no
+    // menu/handlers (so right-click did nothing), the programmatic
+    // one had the menu but no image (so it appeared as a blank slot).
+    // Removing the conf entry and reading the bundle icon here gives
+    // exactly one tray icon that has both image and behaviour.
+    let icon = app
+        .default_window_icon()
+        .cloned()
+        .ok_or_else(|| tauri::Error::AssetNotFound("default window icon".into()))?;
     TrayIconBuilder::with_id("main")
         .menu(&menu)
+        .icon(icon)
         .show_menu_on_left_click(false)
         .tooltip("myNoise Player")
         .on_menu_event(|app, event| match event.id.as_ref() {
