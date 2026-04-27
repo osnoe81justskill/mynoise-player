@@ -359,6 +359,58 @@ fn apply_win11_round(w: &tauri::WebviewWindow) {
     }
 }
 
+/// Win 10 doesn't honour DWMWA_WINDOW_CORNER_PREFERENCE, so the OS
+/// keeps drawing a hard rectangle behind our CSS squircle — visible as
+/// a thin frame between the rounded clip and the bounds of the
+/// physical window. To kill it we cut a rounded-rect *region* into the
+/// HWND with `SetWindowRgn`. Anything outside the region (the
+/// rectangular bleed strip) is no longer drawn or hit-tested at all,
+/// so the user sees only the rounded shape we paint with CSS.
+///
+/// We re-apply the region on every resize so it always matches the
+/// current client area.
+#[cfg(windows)]
+fn apply_rounded_region(w: &tauri::WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject};
+    use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, SetWindowRgn};
+
+    let Ok(handle) = w.hwnd() else { return };
+    let hwnd = HWND(handle.0 as _);
+    unsafe {
+        let mut rect = std::mem::zeroed();
+        if GetClientRect(hwnd, &mut rect).is_err() {
+            return;
+        }
+        let width = rect.right - rect.left;
+        let height = rect.bottom - rect.top;
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        // 14px matches --r-window in src/styles/tokens.css. The CSS
+        // value can be tweaked by the user in Settings, but the OS
+        // region only needs to clip a slightly *larger* radius than
+        // the CSS so any overshoot stays hidden — 16 leaves room for
+        // the user's slider without re-installing the region every
+        // setting change.
+        let scale = w.scale_factor().unwrap_or(1.0);
+        let radius = (16.0 * scale) as i32;
+        let rgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);
+        if rgn.is_invalid() {
+            return;
+        }
+        // SetWindowRgn takes ownership of the region on success; on
+        // failure we manually free it.
+        let r = SetWindowRgn(hwnd, rgn, true);
+        if r == 0 {
+            let _ = DeleteObject(rgn);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn apply_rounded_region(_w: &tauri::WebviewWindow) {}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show / Hide", true, None::<&str>)?;
     let play = MenuItem::with_id(app, "play", "Play / Pause", true, None::<&str>)?;
@@ -366,14 +418,28 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &play, &mini, &quit])?;
 
+    // Windows convention: left-click toggles window visibility,
+    // right-click opens the context menu. Tauri 2's default is
+    // "left-click shows the menu", which is wrong for Windows users —
+    // they expect right-click. `show_menu_on_left_click(false)` lets
+    // right-click open the menu, and we route left-click ourselves.
     TrayIconBuilder::with_id("main")
         .menu(&menu)
+        .show_menu_on_left_click(false)
         .tooltip("myNoise Player")
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => {
                 if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.show();
-                    let _ = w.set_focus();
+                    let visible = w.is_visible().unwrap_or(false);
+                    if visible {
+                        let _ = w.set_skip_taskbar(true);
+                        let _ = w.hide();
+                    } else {
+                        let _ = w.set_skip_taskbar(false);
+                        let _ = w.show();
+                        let _ = w.unminimize();
+                        let _ = w.set_focus();
+                    }
                 }
             }
             "play" => {
@@ -392,10 +458,21 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
-            if let tauri::tray::TrayIconEvent::Click { .. } = event {
+            // Only react to *left* mouse-button clicks. Right-clicks are
+            // delegated to the menu by Tauri itself; without this filter
+            // a right-click would also call `w.show()` and the menu
+            // would never open because we'd consume the event first.
+            if let tauri::tray::TrayIconEvent::Click {
+                button: tauri::tray::MouseButton::Left,
+                button_state: tauri::tray::MouseButtonState::Up,
+                ..
+            } = event
+            {
                 let app = tray.app_handle();
                 if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.set_skip_taskbar(false);
                     let _ = w.show();
+                    let _ = w.unminimize();
                     let _ = w.set_focus();
                 }
             }
@@ -445,7 +522,20 @@ pub fn run() {
                     .unwrap_or(true);
                 if close_to_tray {
                     api.prevent_close();
+                    // `set_skip_taskbar(true)` removes the (now empty)
+                    // taskbar slot Windows otherwise leaves behind for
+                    // the hidden window. The tray icon is the only
+                    // affordance while we're hidden.
+                    let _ = window.set_skip_taskbar(true);
                     let _ = window.hide();
+                }
+            }
+            // Re-cut the rounded region whenever the window resizes so
+            // the OS clip always matches the new client area on Win 10.
+            #[cfg(windows)]
+            if let WindowEvent::Resized(_) = event {
+                if window.label() == "main" {
+                    apply_rounded_region(window);
                 }
             }
         })
@@ -474,6 +564,12 @@ pub fn run() {
             #[cfg(windows)]
             if let Some(w) = app.get_webview_window("main") {
                 apply_win11_round(&w);
+                // Win 10 fallback: physically clip the OS window into a
+                // rounded-rect region so the rectangular fill behind the
+                // CSS squircle disappears. No-op on Win 11 (where the
+                // DWM corner preference already gives the same result
+                // and the region would just be redundant).
+                apply_rounded_region(&w);
             }
             Ok(())
         })

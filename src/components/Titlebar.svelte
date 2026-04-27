@@ -31,12 +31,11 @@
     else if (action === "close") await w.close();
   }
 
-  /** Resize the window to ~40% of the current monitor's logical width
-   *  with a 16:9 aspect ratio, then re-centre it. Saves the user from
-   *  manually dragging corners on a fresh install or when switching
-   *  monitors. The chosen ratio matches the user's screen and the
-   *  player's natural proportions (rack + transport + tabs read
-   *  comfortably at 16:9). */
+  /** Resize the window to a fixed fraction of the current monitor's
+   *  logical width with a 16:9 aspect ratio, then re-centre it. Saves
+   *  the user from manually dragging corners on a fresh install or
+   *  when switching monitors. */
+  const FIT_WIDTH_FRACTION = 0.65;
   async function fitWindowToScreen() {
     if (!isTauri()) return;
     try {
@@ -45,12 +44,12 @@
       if (!monitor) return;
       const scale = monitor.scaleFactor || 1;
       // Tauri returns physical pixels; convert to the logical units
-      // the JS API expects. We aim for 40% of the screen's *logical*
-      // width so the result feels the same on Hi-DPI and standard
-      // displays.
+      // the JS API expects. We aim for FIT_WIDTH_FRACTION of the
+      // screen's *logical* width so the result feels the same on
+      // Hi-DPI and standard displays.
       const logicalScreenW = monitor.size.width / scale;
       const logicalScreenH = monitor.size.height / scale;
-      const targetW = Math.round(logicalScreenW * 0.4);
+      const targetW = Math.round(logicalScreenW * FIT_WIDTH_FRACTION);
       const targetH = Math.round(targetW * 9 / 16);
       // Clamp height to 92% of the screen for very narrow monitors
       // (vertical layouts) so the window never overflows the desktop.

@@ -52,6 +52,12 @@
   let stereoWidth: StereoWidth = "normal";
   let tapeSpeed = 1;
   let semitones = 0;
+  /** Tracks whether engine.remixPitches() has set per-band random
+   *  factors. Without this the user couldn't tell the random mix was
+   *  on (the slider/transpose controls don't reflect per-band state)
+   *  and could only revert by toggling pause/play. The TapePanel
+   *  shows a "Reset" button when this is true. */
+  let remixActive = false;
 
   let animEnabled = false;
   let animMode: AnimMode = "soft";
@@ -547,6 +553,7 @@
       <TapePanel
         speed={tapeSpeed}
         {semitones}
+        {remixActive}
         on:speed={(e) => {
           tapeSpeed = e.detail;
           engine?.setTapeSpeed(tapeSpeed);
@@ -554,8 +561,20 @@
         on:transpose={(e) => {
           semitones = e.detail;
           engine?.setTransposeSemitones(semitones);
+          // Manual transpose overrides the random mix \u2014 the per-band
+          // factors are uniform again, so the Reset state is gone.
+          remixActive = false;
         }}
-        on:remix={() => engine?.remixPitches()}
+        on:remix={() => {
+          engine?.remixPitches();
+          remixActive = true;
+        }}
+        on:resetTape={() => {
+          tapeSpeed = 1;
+          semitones = 0;
+          remixActive = false;
+          engine?.resetPlaybackState();
+        }}
       />
     {:else if activePanel === "animation"}
       <AnimationPanel

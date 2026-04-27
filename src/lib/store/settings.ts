@@ -43,6 +43,13 @@ export interface UserSettings {
   audioHost: "https://mynoise.net" | "https://mynoise.world";
   reduceMotion: boolean;
   customBackground: string | null; // data URL or bundled-background id
+  /** History of every image the user has ever uploaded as a custom
+   *  background. Stored as data-URLs (browser path) or asset:// URLs
+   *  (Tauri path) so the gallery survives a restart and the user can
+   *  flick between previously-loaded pictures without re-picking from
+   *  disk every time. Newest entries first. Capped at 12 to keep the
+   *  persisted blob under a reasonable size. */
+  savedBackgrounds: string[];
   customLogo: string | null;
   /** When true, keep the current custom/bundled background even while a
    *  generator is playing (otherwise the player's own background wins). */
@@ -84,6 +91,7 @@ export const DEFAULTS: UserSettings = {
   audioHost: "https://mynoise.net",
   reduceMotion: false,
   customBackground: null,
+  savedBackgrounds: [],
   customLogo: null,
   pinBackground: false,
   keepPlayingAcrossViews: true,
