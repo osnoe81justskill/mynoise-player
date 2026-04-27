@@ -14,6 +14,8 @@
   import { fetchPage } from "$lib/tauri";
   import { t } from "$lib/i18n";
   import { bands, currentGenerator, favourites, ieqCurve, ieqMode, customPresets } from "$lib/store/generator";
+  import { rememberUserGenerator } from "$lib/store/userGenerators";
+  import { categoriseFromMeta } from "$lib/catalog";
   import { settings } from "$lib/store/settings";
   import { bindShortcuts } from "$lib/shortcuts";
   import EqRack from "./EqRack.svelte";
@@ -148,6 +150,32 @@
 
       // Remember last generator for the next launch.
       settings.update((s) => ({ ...s, lastGeneratorUrl: url }));
+
+      // Persist URL-loaded generators (anything not in the bundled
+      // CATALOG) into the user library and auto-add to favourites so
+      // the next launch surfaces them immediately. Bundled URLs are
+      // already in the catalogue and don't need a duplicate entry.
+      // Favourite is added even for known catalogue URLs because the
+      // user explicitly opening a URL is a strong intent signal.
+      try {
+        const inserted = rememberUserGenerator({
+          url,
+          name: m.title,
+          shortcode: m.shortcode,
+          keywords: categoriseFromMeta(m).keywords,
+          addedAt: Date.now(),
+        });
+        // Auto-favourite on first encounter — same UX as the original
+        // mynoise.net "♥" that lights up automatically when you
+        // share a URL with friends.
+        if (inserted) {
+          favourites.update((l) =>
+            l.includes(url) ? l : [...l, url],
+          );
+        }
+      } catch (e) {
+        console.warn("could not persist user generator", e);
+      }
 
       // Auto-play once the context is unlocked.
       await engine.unlock();
@@ -375,15 +403,53 @@
     favourites.update((l) => (l.includes(url) ? l.filter((x) => x !== url) : [...l, url]));
   }
 
+  /** rAF handle of the in-flight band ramp so a second click chains
+   *  smoothly into the next ramp without snapping. */
+  let bandRampHandle: number | null = null;
+
+  /** Move every band gradually by `delta` in 0..1 space. The original
+   *  mynoise.net K/J shortcuts and ↑/↓ buttons "slowly" pull all sliders
+   *  up or down — a single press shouldn't slam to 0/1. We tween over
+   *  ~700 ms so the sound morphs smoothly. */
   function adjustSliders(delta: number) {
-    bands.update((cur) => {
-      const next = cur.map((v) => Math.min(1, Math.max(0, v + delta)));
-      next.forEach((v, i) => engine?.setLevel(i, v));
-      return next;
-    });
+    if (bandRampHandle) cancelAnimationFrame(bandRampHandle);
+    const start = performance.now();
+    const duration = 700;
+    const initial = ($bands as number[]).slice();
+    const targets = initial.map((v) => Math.min(1, Math.max(0, v + delta)));
+    function step(now: number) {
+      const t = Math.min(1, (now - start) / duration);
+      // Cubic ease-out so the change feels weighty at the start and
+      // settles into the new value rather than clipping to it.
+      const eased = 1 - Math.pow(1 - t, 3);
+      const next = initial.map(
+        (from, i) => from + (targets[i] - from) * eased,
+      );
+      bands.set(next);
+      for (let i = 0; i < 10; i++) engine?.setLevel(i, next[i]);
+      if (t < 1) bandRampHandle = requestAnimationFrame(step);
+      else bandRampHandle = null;
+    }
+    bandRampHandle = requestAnimationFrame(step);
   }
 
   $: if (generatorUrl && meta && generatorUrl !== meta.url) load(generatorUrl);
+
+  // ----- Settings reactivity -----
+  // Every external setting that the engine should react to gets its
+  // own $: block so a settings change is applied immediately without
+  // requiring the user to hit pause/play. Previously masterVolume
+  // and stereoWidth were only flushed inside `load()`, leaving the
+  // running engine on stale values until reload.
+  $: if (engine) engine.setMasterVolume($settings.masterVolume);
+  $: if (engine) engine.setTapeSpeed(tapeSpeed);
+  $: if (engine) engine.setStereoWidth(stereoWidth);
+  $: if (engine) engine.setTransposeSemitones(semitones);
+  // Mirror the persisted master volume into the local UI state so the
+  // ControlBar slider also reflects an external change (e.g. the user
+  // dragged the Settings master-volume slider, or another Tauri window
+  // restored a saved value).
+  $: masterVol = $settings.masterVolume;
 
   onDestroy(() => {
     unbindKeys?.();
@@ -453,6 +519,8 @@
         else if (e.detail === "animation") toggleAnim();
         else if (e.detail === "timer") openTimer();
         else if (e.detail === "bell") openBell();
+        else if (e.detail === "slidersUp") adjustSliders(0.05);
+        else if (e.detail === "slidersDown") adjustSliders(-0.05);
       }}
       on:volume={(e) => setVolume(e.detail)}
       on:panel={(e) => { activePanel = activePanel === e.detail ? null : e.detail; }}
@@ -537,6 +605,8 @@
     display: flex;
     flex-direction: column;
     width: 100%;
+    max-width: var(--page-max-width);
+    margin-inline: auto;
     height: 100%;
     padding: 12px 18px 18px;
     gap: 14px;

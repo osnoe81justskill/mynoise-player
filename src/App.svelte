@@ -73,6 +73,13 @@
   $: {
     if ($settings.language !== "auto") setLang($settings.language);
   }
+  // Mirror the close-to-tray preference into Rust so the
+  // CloseRequested handler can decide whether to hide or exit.
+  $: if (isTauri()) {
+    invoke("set_close_to_tray", { enabled: $settings.closeToTray }).catch((e) =>
+      console.warn("set_close_to_tray failed", e),
+    );
+  }
 
   /** The stage is Player whenever the user has picked a generator —
    *  Library becomes an overlay (no more "navigation kills the music"). */
