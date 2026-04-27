@@ -49,6 +49,14 @@
     z-index: -2;
     overflow: hidden;
     background: #0b0e13;
+    /* Scope post-process blending (mix-blend-mode on .bloom +
+       contrast/saturate/hue filters on .base) to this layer only.
+       Without isolation the bloom's screen-blend would composite
+       through to the player UI above and "wash out" the panels — the
+       user sees the colour grade leaking onto controls instead of
+       just the background photo. `isolation: isolate` creates a fresh
+       stacking context so the blend is contained. */
+    isolation: isolate;
   }
   .bg-img {
     position: absolute;

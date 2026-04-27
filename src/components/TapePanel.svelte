@@ -3,10 +3,16 @@
   import { createEventDispatcher } from "svelte";
   export let speed = 1;
   export let semitones = 0;
+  /** True when the engine has random per-band playback factors active
+   *  (set by Случайный микс / remix). Drives the "Reset" button —
+   *  before this prop existed the user could not tell the random mix
+   *  was on and could only revert by toggling pause/play. */
+  export let remixActive = false;
   const dispatch = createEventDispatcher<{
     speed: number;
     transpose: number;
     remix: void;
+    resetTape: void;
   }>();
 
   function onSpeed(e: Event) {
@@ -47,7 +53,12 @@
     />
   </label>
 
-  <button class="remix" on:click={() => dispatch("remix")}>{$t("tape.remix")}</button>
+  <div class="remix-row">
+    <button class="remix" on:click={() => dispatch("remix")}>{$t("tape.remix")}</button>
+    {#if remixActive || speed !== 1 || semitones !== 0}
+      <button class="reset" on:click={() => dispatch("resetTape")}>{$t("tape.reset")}</button>
+    {/if}
+  </div>
 </div>
 
 <style>
@@ -109,6 +120,11 @@
     border-radius: var(--r-pill);
     cursor: pointer;
   }
+  .remix-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
   .remix {
     background: color-mix(in oklab, var(--accent) 40%, transparent);
     border: 1px solid color-mix(in oklab, var(--accent) 60%, transparent);
@@ -120,5 +136,17 @@
   }
   .remix:hover {
     background: color-mix(in oklab, var(--accent) 55%, transparent);
+  }
+  .reset {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    padding: 8px 14px;
+    border-radius: var(--r-pill);
+    color: var(--fg);
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .reset:hover {
+    background: rgba(255, 255, 255, 0.12);
   }
 </style>

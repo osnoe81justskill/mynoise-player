@@ -15,7 +15,7 @@
   import Icon from "./glass/Icon.svelte";
   import { open as pickFile } from "@tauri-apps/plugin-dialog";
   import { isTauri } from "$lib/tauri";
-  import { invoke } from "@tauri-apps/api/core";
+  import { invoke, convertFileSrc } from "@tauri-apps/api/core";
   import {
     diskCacheSize,
     clearDiskCache,
@@ -35,13 +35,66 @@
         filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp"] }],
       });
       if (typeof picked === "string") {
+        // Tauri 2's `convertFileSrc` returns the platform-correct asset
+        // protocol URL (`https://asset.localhost/...` on Windows) which
+        // the webview can `<img src=...>` directly. The earlier custom
+        // helper hand-rolled `asset://localhost/...` and only worked on
+        // macOS WKWebView — Edge/WebView2 on Windows refused it, which
+        // is why the picker silently did nothing. The asset-protocol
+        // scope `**/*` in tauri.conf.json already authorises arbitrary
+        // user-picked images, so no other change is needed.
         path = convertFileSrc(picked);
       }
     } else {
       const f = await pickFileBrowser();
       if (f) path = await readAsDataUrl(f);
     }
-    if (path) settings.update((s) => ({ ...s, [key]: path }));
+    if (path) {
+      // Set + auto-pin so the picture survives starting a generator —
+      // the user just told us this image is the one they want; pinning
+      // keeps it visible even when generator art would normally win.
+      settings.update((s) => {
+        // For background picks, also remember the image in the
+        // persisted gallery so the user can flick back to it later
+        // without re-picking from disk. Newest first, deduplicated,
+        // capped at SAVED_BG_LIMIT.
+        let savedBackgrounds = s.savedBackgrounds ?? [];
+        if (key === "customBackground" && path) {
+          const without = savedBackgrounds.filter((p) => p !== path);
+          savedBackgrounds = [path, ...without].slice(0, SAVED_BG_LIMIT);
+        }
+        return {
+          ...s,
+          [key]: path,
+          ...(key === "customBackground" ? { pinBackground: true, savedBackgrounds } : {}),
+        };
+      });
+    }
+  }
+
+  /** Maximum number of user-uploaded background images we keep in
+   *  persisted settings. data-URLs are large (often hundreds of KB
+   *  each), so we cap the gallery to keep localStorage from overflowing
+   *  on heavy users. */
+  const SAVED_BG_LIMIT = 12;
+
+  function pickSaved(src: string) {
+    settings.update((s) => ({
+      ...s,
+      customBackground: src,
+      pinBackground: true,
+    }));
+  }
+  function removeSaved(src: string) {
+    settings.update((s) => {
+      const savedBackgrounds = (s.savedBackgrounds ?? []).filter((p) => p !== src);
+      // If the removed entry was also the active background, fall back
+      // to the soundscape's own art so the user doesn't end up with a
+      // dangling reference (the file may already be gone).
+      const customBackground = s.customBackground === src ? null : s.customBackground;
+      const pinBackground = customBackground ? s.pinBackground : false;
+      return { ...s, savedBackgrounds, customBackground, pinBackground };
+    });
   }
 
   async function pickFileBrowser(): Promise<File | null> {
@@ -61,10 +114,6 @@
       r.onerror = reject;
       r.readAsDataURL(f);
     });
-  }
-
-  function convertFileSrc(p: string): string {
-    return `asset://localhost/${encodeURIComponent(p).replace(/%2F/g, "/")}`;
   }
 
   const THEMES: Theme[] = ["auto", "dark", "light"];
@@ -336,6 +385,11 @@
         <input type="checkbox" bind:checked={$settings.reduceMotion} />
         <span>{$t("settings.reduceMotion")}</span>
       </label>
+
+      <label class="toggle">
+        <input type="checkbox" bind:checked={$settings.closeToTray} />
+        <span>{$t("settings.closeToTray")}</span>
+      </label>
     </section>
 
     <section class="card span-2">
@@ -375,6 +429,36 @@
           <span>{$t("settings.backgrounds.postProcess")}</span>
         </label>
       </div>
+
+      <h3>{$t("settings.savedBackgrounds")}</h3>
+      {#if ($settings.savedBackgrounds ?? []).length === 0}
+        <p class="hint">{$t("settings.savedBackgrounds.empty")}</p>
+      {:else}
+        <div class="bundles">
+          {#each ($settings.savedBackgrounds ?? []) as src (src)}
+            <div class="saved-wrap">
+              <button
+                class="bundle"
+                class:active={$settings.customBackground === src}
+                on:click={() => pickSaved(src)}
+                title={$t("settings.customBg")}
+              >
+                <img class="bundle-img" src={src} alt="" />
+              </button>
+              <button
+                class="saved-x"
+                on:click={() => removeSaved(src)}
+                title={$t("settings.savedBackgrounds.remove")}
+                aria-label={$t("settings.savedBackgrounds.remove")}
+              >
+                <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.4">
+                  <path d="M1 1l8 8 M9 1l-8 8" />
+                </svg>
+              </button>
+            </div>
+          {/each}
+        </div>
+      {/if}
 
       <h3>{$t("settings.customLogo")}</h3>
       <div class="row">
@@ -457,7 +541,7 @@
     <section class="card span-2 about">
       <h3>{$t("settings.about")}</h3>
       <p>{$t("settings.aboutText")}</p>
-      <p class="mono">myNoise Player · v0.2.3</p>
+      <p class="mono">myNoise Player · v0.2.5</p>
     </section>
   </div>
 </div>
@@ -689,6 +773,46 @@
       0 8px 20px rgba(0, 0, 0, 0.4),
       inset 0 0 0 1px rgba(255, 255, 255, 0.06);
     transition: box-shadow 0.3s ease;
+    /* When the bundle-img is an actual <img> (saved gallery) instead
+       of a `style:background` div (bundled previews), make sure the
+       picture cover-fits the slot. Has no effect on the gradient
+       previews because they have no intrinsic size. */
+    object-fit: cover;
+    object-position: center;
+    width: 100%;
+    display: block;
+  }
+  .saved-wrap {
+    position: relative;
+    display: flex;
+  }
+  .saved-wrap .bundle {
+    flex: 1;
+  }
+  .saved-x {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 18px;
+    height: 18px;
+    appearance: none;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.55);
+    color: rgba(255, 255, 255, 0.92);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.2s ease, background 0.2s ease;
+  }
+  .saved-wrap:hover .saved-x,
+  .saved-x:focus-visible {
+    opacity: 1;
+  }
+  .saved-x:hover {
+    background: rgba(220, 70, 90, 0.85);
   }
   .bundle.active .bundle-img {
     box-shadow:

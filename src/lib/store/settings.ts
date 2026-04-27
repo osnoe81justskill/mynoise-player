@@ -43,6 +43,13 @@ export interface UserSettings {
   audioHost: "https://mynoise.net" | "https://mynoise.world";
   reduceMotion: boolean;
   customBackground: string | null; // data URL or bundled-background id
+  /** History of every image the user has ever uploaded as a custom
+   *  background. Stored as data-URLs (browser path) or asset:// URLs
+   *  (Tauri path) so the gallery survives a restart and the user can
+   *  flick between previously-loaded pictures without re-picking from
+   *  disk every time. Newest entries first. Capped at 12 to keep the
+   *  persisted blob under a reasonable size. */
+  savedBackgrounds: string[];
   customLogo: string | null;
   /** When true, keep the current custom/bundled background even while a
    *  generator is playing (otherwise the player's own background wins). */
@@ -58,6 +65,12 @@ export interface UserSettings {
   cache: CachePolicy;
   lastGeneratorUrl: string | null;
   masterVolume: number; // 0..1
+  /** When true, the close (×) button hides the window into the tray
+   *  instead of quitting the app. Audio keeps playing in the
+   *  background. The tray menu's "Quit" entry always exits regardless
+   *  of this setting. Default ON because the user explicitly asked
+   *  for "background mode" without the UI getting in the way. */
+  closeToTray: boolean;
 }
 
 export const DEFAULTS: UserSettings = {
@@ -78,6 +91,7 @@ export const DEFAULTS: UserSettings = {
   audioHost: "https://mynoise.net",
   reduceMotion: false,
   customBackground: null,
+  savedBackgrounds: [],
   customLogo: null,
   pinBackground: false,
   keepPlayingAcrossViews: true,
@@ -85,6 +99,7 @@ export const DEFAULTS: UserSettings = {
   cache: { mode: "session" },
   lastGeneratorUrl: null,
   masterVolume: 0.8,
+  closeToTray: true,
 };
 
 export const settings = persisted<UserSettings>("mynoise.settings", DEFAULTS);

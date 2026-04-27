@@ -12,7 +12,7 @@
    *  – Right-hand minimise + close (no "myNoise Player" wordmark — if the
    *    user has the app open, we don't need to tell them).
    */
-  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } from "@tauri-apps/api/window";
   import { isTauri } from "$lib/tauri";
   import Icon from "./glass/Icon.svelte";
   import { createEventDispatcher } from "svelte";
@@ -29,6 +29,45 @@
     if (action === "minimize") await w.minimize();
     else if (action === "toggleMaximize") await w.toggleMaximize();
     else if (action === "close") await w.close();
+  }
+
+  /** Resize the window to a fixed fraction of the current monitor's
+   *  logical width with a 16:9 aspect ratio, then re-centre it. Saves
+   *  the user from manually dragging corners on a fresh install or
+   *  when switching monitors. */
+  const FIT_WIDTH_FRACTION = 0.65;
+  async function fitWindowToScreen() {
+    if (!isTauri()) return;
+    try {
+      const w = getCurrentWindow();
+      const monitor = await currentMonitor();
+      if (!monitor) return;
+      const scale = monitor.scaleFactor || 1;
+      // Tauri returns physical pixels; convert to the logical units
+      // the JS API expects. We aim for FIT_WIDTH_FRACTION of the
+      // screen's *logical* width so the result feels the same on
+      // Hi-DPI and standard displays.
+      const logicalScreenW = monitor.size.width / scale;
+      const logicalScreenH = monitor.size.height / scale;
+      const targetW = Math.round(logicalScreenW * FIT_WIDTH_FRACTION);
+      const targetH = Math.round(targetW * 9 / 16);
+      // Clamp height to 92% of the screen for very narrow monitors
+      // (vertical layouts) so the window never overflows the desktop.
+      const finalH = Math.min(targetH, Math.round(logicalScreenH * 0.92));
+      const finalW = Math.round((finalH * 16) / 9);
+      // Make sure we're not maximised — the resize call is silently
+      // ignored on a maximised window on Windows. Unmaximise first.
+      if (await w.isMaximized()) await w.unmaximize();
+      await w.setSize(new LogicalSize(finalW, finalH));
+      await w.setPosition(
+        new LogicalPosition(
+          Math.round((logicalScreenW - finalW) / 2),
+          Math.round((logicalScreenH - finalH) / 2),
+        ),
+      );
+    } catch (e) {
+      console.warn("fit-window failed", e);
+    }
   }
 
   async function startDrag(e: MouseEvent) {
@@ -59,6 +98,14 @@
   </div>
 
   <div class="right">
+    <button
+      class="tbtn glass-adapt-ghost"
+      on:click={fitWindowToScreen}
+      aria-label={$t("controls.fitWindow")}
+      title={$t("controls.fitWindow")}
+    >
+      <Icon name="arrows-fit" size={13} />
+    </button>
     <button
       class="tbtn gear glass-adapt-ghost"
       class:active={settingsActive}

@@ -14,8 +14,9 @@
    * when active (the signature accent colour). No background-fill, so
    * the header stays quiet and the cards below do the talking.
    */
-  import { CATALOG, CATEGORY_LABELS, type Category } from "$lib/catalog";
+  import { CATALOG, CATEGORY_LABELS, type Category, type CatalogEntry } from "$lib/catalog";
   import { favourites } from "$lib/store/generator";
+  import { userGenerators } from "$lib/store/userGenerators";
   import { t, lang } from "$lib/i18n";
   import Icon from "./glass/Icon.svelte";
   import GenCard from "./GenCard.svelte";
@@ -37,7 +38,24 @@
     scrolled = (e.currentTarget as HTMLElement).scrollTop > 2;
   }
 
-  $: entries = CATALOG.filter((e) => {
+  /** Bundled CATALOG + user-added URL entries. The user-added ones are
+   *  presented at the top so the most recently saved soundscape is the
+   *  first thing visible after a paste. Duplicates (URL already in the
+   *  bundled catalogue) are dropped. */
+  $: combined = (() => {
+    const bundled = new Set(CATALOG.map((c) => c.url));
+    const userEntries: CatalogEntry[] = $userGenerators
+      .filter((u) => !bundled.has(u.url))
+      .map((u) => ({
+        url: u.url,
+        name: u.name,
+        category: "custom" as Category,
+        keywords: [...u.keywords, "custom", "saved"],
+      }));
+    return [...userEntries, ...CATALOG];
+  })();
+
+  $: entries = combined.filter((e) => {
     if (filter === "fav" && !$favourites.includes(e.url)) return false;
     if (filter !== "all" && filter !== "fav" && e.category !== filter) return false;
     if (!query.trim()) return true;
@@ -147,11 +165,20 @@
     width: 100%;
     height: 100%;
     overflow: auto;
+    /* Inner content is centred in a max-width column so the grid
+       doesn't sprawl across ultra-wide windows. The aesthetic intent
+       is "balanced page" — head, search row, chips and grid all share
+       the same centred axis instead of clinging to the left edge. */
     padding: 10px 18px 40px;
   }
   .library.embedded {
     padding: 0 4px 12px;
     gap: 10px;
+  }
+  .library > * {
+    width: 100%;
+    max-width: var(--page-max-width);
+    margin-inline: auto;
   }
 
   /* Sticky header. Transparent at scrollTop=0 so nothing obstructs the
