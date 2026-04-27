@@ -58,6 +58,12 @@ export interface UserSettings {
   cache: CachePolicy;
   lastGeneratorUrl: string | null;
   masterVolume: number; // 0..1
+  /** When true, the close (×) button hides the window into the tray
+   *  instead of quitting the app. Audio keeps playing in the
+   *  background. The tray menu's "Quit" entry always exits regardless
+   *  of this setting. Default ON because the user explicitly asked
+   *  for "background mode" without the UI getting in the way. */
+  closeToTray: boolean;
 }
 
 export const DEFAULTS: UserSettings = {
@@ -85,6 +91,7 @@ export const DEFAULTS: UserSettings = {
   cache: { mode: "session" },
   lastGeneratorUrl: null,
   masterVolume: 0.8,
+  closeToTray: true,
 };
 
 export const settings = persisted<UserSettings>("mynoise.settings", DEFAULTS);

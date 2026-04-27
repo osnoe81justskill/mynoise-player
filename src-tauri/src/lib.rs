@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager, State,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WindowEvent,
 };
 
 /// Directories the frontend is allowed to read/write/clear. Seeded with
@@ -284,6 +284,58 @@ fn open_folder(path: String, roots: State<'_, AllowedRoots>) -> Result<(), Strin
     open::that(&p).map_err(|e| e.to_string())
 }
 
+/// Resize the main window to `width_pct` of the current monitor's
+/// logical width with a 16:9 aspect ratio and centre it. Mirrors the
+/// JS-side `fitWindowToScreen` helper but is also exposed as an
+/// `invoke()` target so the UI doesn't have to reach into platform
+/// monitor APIs from JS.
+#[tauri::command]
+fn fit_window_to_screen(window: tauri::WebviewWindow, width_pct: f64) -> Result<(), String> {
+    let monitor = window
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "no monitor".to_string())?;
+    let scale = monitor.scale_factor();
+    let logical_w = monitor.size().width as f64 / scale;
+    let logical_h = monitor.size().height as f64 / scale;
+    let target_w = (logical_w * width_pct).round();
+    let target_h = (target_w * 9.0 / 16.0).round();
+    let final_h = target_h.min((logical_h * 0.92).round());
+    let final_w = (final_h * 16.0 / 9.0).round();
+    if window.is_maximized().unwrap_or(false) {
+        let _ = window.unmaximize();
+    }
+    window
+        .set_size(LogicalSize::new(final_w, final_h))
+        .map_err(|e| e.to_string())?;
+    window
+        .set_position(LogicalPosition::new(
+            ((logical_w - final_w) / 2.0).round(),
+            ((logical_h - final_h) / 2.0).round(),
+        ))
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Whether the app should hide-to-tray on the close button instead of
+/// quitting. Toggled by the user from Settings; persisted in
+/// localStorage on the JS side and mirrored here via
+/// `set_close_to_tray` so the Rust close-handler doesn't have to reach
+/// into the JS store synchronously.
+struct CloseToTray(Mutex<bool>);
+impl Default for CloseToTray {
+    fn default() -> Self {
+        Self(Mutex::new(true))
+    }
+}
+
+#[tauri::command]
+fn set_close_to_tray(enabled: bool, state: State<'_, CloseToTray>) {
+    if let Ok(mut v) = state.0.lock() {
+        *v = enabled;
+    }
+}
+
 /// Ask DWM to round the OS window's corners so the CSS squircle on
 /// `#app` aligns with the real window geometry. Win 11 only — on older
 /// Windows the DWM attribute is silently ignored.
@@ -362,6 +414,7 @@ pub fn run() {
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .manage(AllowedRoots::default())
+        .manage(CloseToTray::default())
         .invoke_handler(tauri::generate_handler![
             fetch_page,
             fetch_audio,
@@ -372,7 +425,30 @@ pub fn run() {
             cache_dir_size,
             cache_dir_clear,
             open_folder,
+            fit_window_to_screen,
+            set_close_to_tray,
         ])
+        .on_window_event(|window, event| {
+            // Hide-to-tray instead of quit when the user clicks the
+            // close button. The user can still fully quit from the
+            // tray menu's "Quit" entry. Toggleable via the
+            // `set_close_to_tray` command — when disabled (false) we
+            // let the close run normally and the process exits.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
+                let app = window.app_handle();
+                let close_to_tray = app
+                    .try_state::<CloseToTray>()
+                    .and_then(|s| s.0.lock().ok().map(|v| *v))
+                    .unwrap_or(true);
+                if close_to_tray {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .setup(|app| {
             let handle = app.handle().clone();
             if let Err(e) = build_tray(&handle) {

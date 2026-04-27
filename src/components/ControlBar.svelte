@@ -25,7 +25,7 @@
   export let volume = 0.8;
 
   const dispatch = createEventDispatcher<{
-    action: "play" | "reset" | "animation" | "timer" | "bell";
+    action: "play" | "reset" | "animation" | "timer" | "bell" | "slidersUp" | "slidersDown";
     panel: string;
     volume: number;
   }>();
@@ -117,6 +117,29 @@
         </div>
       {/if}
     </div>
+
+    <!-- Increase / decrease ALL band sliders gradually. Same UX as the
+         original mynoise.net K/J shortcuts: a single click pulls every
+         level up or down by 5% over ~700 ms (ease-out tween in the
+         Player), so the soundscape morphs smoothly rather than
+         clipping to 0 or 1. The buttons stack vertically to take the
+         visual footprint of one large slot in the bar. -->
+    <div class="levels-stack">
+      <GlassButton
+        size="xs"
+        title={$t("controls.slidersUp")}
+        on:click={() => dispatch("action", "slidersUp")}
+      >
+        <Icon name="chevron-up" size={12} />
+      </GlassButton>
+      <GlassButton
+        size="xs"
+        title={$t("controls.slidersDown")}
+        on:click={() => dispatch("action", "slidersDown")}
+      >
+        <Icon name="chevron-down" size={12} />
+      </GlassButton>
+    </div>
   </div>
 
   <GlassButton
@@ -177,6 +200,13 @@
 </div>
 
 <style>
+  .levels-stack {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 2px;
+    align-items: center;
+  }
+
   .bar {
     display: flex;
     align-items: center;

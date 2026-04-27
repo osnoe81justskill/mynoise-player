@@ -21,6 +21,8 @@
     | "search"
     | "arrow-left"
     | "chevron-down"
+    | "chevron-up"
+    | "arrows-fit"
     | "link"
     | "check"
     | "plus"
@@ -113,6 +115,16 @@
     <polyline points="12 19 5 12 12 5" />
   {:else if name === "chevron-down"}
     <polyline points="6 9 12 15 18 9" />
+  {:else if name === "chevron-up"}
+    <polyline points="6 15 12 9 18 15" />
+  {:else if name === "arrows-fit"}
+    <!-- Four-corner arrows pointing inward — communicates "fit window
+         to a tidy size on the screen". Used by the Titlebar fit
+         button and aria-labelled with the "fit window" string. -->
+    <path d="M3 9V3h6" />
+    <path d="M21 9V3h-6" />
+    <path d="M3 15v6h6" />
+    <path d="M21 15v6h-6" />
   {:else if name === "link"}
     <path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1" />
     <path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" />

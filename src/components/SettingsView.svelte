@@ -15,7 +15,7 @@
   import Icon from "./glass/Icon.svelte";
   import { open as pickFile } from "@tauri-apps/plugin-dialog";
   import { isTauri } from "$lib/tauri";
-  import { invoke } from "@tauri-apps/api/core";
+  import { invoke, convertFileSrc } from "@tauri-apps/api/core";
   import {
     diskCacheSize,
     clearDiskCache,
@@ -35,13 +35,30 @@
         filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp"] }],
       });
       if (typeof picked === "string") {
+        // Tauri 2's `convertFileSrc` returns the platform-correct asset
+        // protocol URL (`https://asset.localhost/...` on Windows) which
+        // the webview can `<img src=...>` directly. The earlier custom
+        // helper hand-rolled `asset://localhost/...` and only worked on
+        // macOS WKWebView — Edge/WebView2 on Windows refused it, which
+        // is why the picker silently did nothing. The asset-protocol
+        // scope `**/*` in tauri.conf.json already authorises arbitrary
+        // user-picked images, so no other change is needed.
         path = convertFileSrc(picked);
       }
     } else {
       const f = await pickFileBrowser();
       if (f) path = await readAsDataUrl(f);
     }
-    if (path) settings.update((s) => ({ ...s, [key]: path }));
+    if (path) {
+      // Set + auto-pin so the picture survives starting a generator —
+      // the user just told us this image is the one they want; pinning
+      // keeps it visible even when generator art would normally win.
+      settings.update((s) => ({
+        ...s,
+        [key]: path,
+        ...(key === "customBackground" ? { pinBackground: true } : {}),
+      }));
+    }
   }
 
   async function pickFileBrowser(): Promise<File | null> {
@@ -61,10 +78,6 @@
       r.onerror = reject;
       r.readAsDataURL(f);
     });
-  }
-
-  function convertFileSrc(p: string): string {
-    return `asset://localhost/${encodeURIComponent(p).replace(/%2F/g, "/")}`;
   }
 
   const THEMES: Theme[] = ["auto", "dark", "light"];
@@ -336,6 +349,11 @@
         <input type="checkbox" bind:checked={$settings.reduceMotion} />
         <span>{$t("settings.reduceMotion")}</span>
       </label>
+
+      <label class="toggle">
+        <input type="checkbox" bind:checked={$settings.closeToTray} />
+        <span>{$t("settings.closeToTray")}</span>
+      </label>
     </section>
 
     <section class="card span-2">
@@ -457,7 +475,7 @@
     <section class="card span-2 about">
       <h3>{$t("settings.about")}</h3>
       <p>{$t("settings.aboutText")}</p>
-      <p class="mono">myNoise Player · v0.2.3</p>
+      <p class="mono">myNoise Player · v0.2.4</p>
     </section>
   </div>
 </div>
