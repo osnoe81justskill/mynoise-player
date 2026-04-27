@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager, State,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WindowEvent,
 };
 
 /// Directories the frontend is allowed to read/write/clear. Seeded with
@@ -284,6 +284,58 @@ fn open_folder(path: String, roots: State<'_, AllowedRoots>) -> Result<(), Strin
     open::that(&p).map_err(|e| e.to_string())
 }
 
+/// Resize the main window to `width_pct` of the current monitor's
+/// logical width with a 16:9 aspect ratio and centre it. Mirrors the
+/// JS-side `fitWindowToScreen` helper but is also exposed as an
+/// `invoke()` target so the UI doesn't have to reach into platform
+/// monitor APIs from JS.
+#[tauri::command]
+fn fit_window_to_screen(window: tauri::WebviewWindow, width_pct: f64) -> Result<(), String> {
+    let monitor = window
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "no monitor".to_string())?;
+    let scale = monitor.scale_factor();
+    let logical_w = monitor.size().width as f64 / scale;
+    let logical_h = monitor.size().height as f64 / scale;
+    let target_w = (logical_w * width_pct).round();
+    let target_h = (target_w * 9.0 / 16.0).round();
+    let final_h = target_h.min((logical_h * 0.92).round());
+    let final_w = (final_h * 16.0 / 9.0).round();
+    if window.is_maximized().unwrap_or(false) {
+        let _ = window.unmaximize();
+    }
+    window
+        .set_size(LogicalSize::new(final_w, final_h))
+        .map_err(|e| e.to_string())?;
+    window
+        .set_position(LogicalPosition::new(
+            ((logical_w - final_w) / 2.0).round(),
+            ((logical_h - final_h) / 2.0).round(),
+        ))
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Whether the app should hide-to-tray on the close button instead of
+/// quitting. Toggled by the user from Settings; persisted in
+/// localStorage on the JS side and mirrored here via
+/// `set_close_to_tray` so the Rust close-handler doesn't have to reach
+/// into the JS store synchronously.
+struct CloseToTray(Mutex<bool>);
+impl Default for CloseToTray {
+    fn default() -> Self {
+        Self(Mutex::new(true))
+    }
+}
+
+#[tauri::command]
+fn set_close_to_tray(enabled: bool, state: State<'_, CloseToTray>) {
+    if let Ok(mut v) = state.0.lock() {
+        *v = enabled;
+    }
+}
+
 /// Ask DWM to round the OS window's corners so the CSS squircle on
 /// `#app` aligns with the real window geometry. Win 11 only — on older
 /// Windows the DWM attribute is silently ignored.
@@ -307,6 +359,58 @@ fn apply_win11_round(w: &tauri::WebviewWindow) {
     }
 }
 
+/// Win 10 doesn't honour DWMWA_WINDOW_CORNER_PREFERENCE, so the OS
+/// keeps drawing a hard rectangle behind our CSS squircle — visible as
+/// a thin frame between the rounded clip and the bounds of the
+/// physical window. To kill it we cut a rounded-rect *region* into the
+/// HWND with `SetWindowRgn`. Anything outside the region (the
+/// rectangular bleed strip) is no longer drawn or hit-tested at all,
+/// so the user sees only the rounded shape we paint with CSS.
+///
+/// We re-apply the region on every resize so it always matches the
+/// current client area.
+#[cfg(windows)]
+fn apply_rounded_region(w: &tauri::Window) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
+    use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+
+    let Ok(handle) = w.hwnd() else { return };
+    let hwnd = HWND(handle.0 as _);
+    unsafe {
+        let mut rect = std::mem::zeroed();
+        if GetClientRect(hwnd, &mut rect).is_err() {
+            return;
+        }
+        let width = rect.right - rect.left;
+        let height = rect.bottom - rect.top;
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        // 14px matches --r-window in src/styles/tokens.css. The CSS
+        // value can be tweaked by the user in Settings, but the OS
+        // region only needs to clip a slightly *larger* radius than
+        // the CSS so any overshoot stays hidden — 16 leaves room for
+        // the user's slider without re-installing the region every
+        // setting change.
+        let scale = w.scale_factor().unwrap_or(1.0);
+        let radius = (16.0 * scale) as i32;
+        let rgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);
+        if rgn.is_invalid() {
+            return;
+        }
+        // SetWindowRgn takes ownership of the region on success; on
+        // failure we manually free it.
+        let r = SetWindowRgn(hwnd, rgn, true);
+        if r == 0 {
+            let _ = DeleteObject(rgn);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn apply_rounded_region(_w: &tauri::Window) {}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show / Hide", true, None::<&str>)?;
     let play = MenuItem::with_id(app, "play", "Play / Pause", true, None::<&str>)?;
@@ -314,14 +418,42 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &play, &mini, &quit])?;
 
+    // Windows convention: left-click toggles window visibility,
+    // right-click opens the context menu. Tauri 2's default is
+    // "left-click shows the menu", which is wrong for Windows users —
+    // they expect right-click. `show_menu_on_left_click(false)` lets
+    // right-click open the menu, and we route left-click ourselves.
+    //
+    // We also set the icon explicitly here. Previously the icon came
+    // from the `trayIcon` block in `tauri.conf.json`, but having both
+    // a conf-defined tray *and* this programmatic one created TWO
+    // tray icons on Windows — the conf one had the image but no
+    // menu/handlers (so right-click did nothing), the programmatic
+    // one had the menu but no image (so it appeared as a blank slot).
+    // Removing the conf entry and reading the bundle icon here gives
+    // exactly one tray icon that has both image and behaviour.
+    let icon = app
+        .default_window_icon()
+        .cloned()
+        .ok_or_else(|| tauri::Error::AssetNotFound("default window icon".into()))?;
     TrayIconBuilder::with_id("main")
         .menu(&menu)
+        .icon(icon)
+        .show_menu_on_left_click(false)
         .tooltip("myNoise Player")
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => {
                 if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.show();
-                    let _ = w.set_focus();
+                    let visible = w.is_visible().unwrap_or(false);
+                    if visible {
+                        let _ = w.set_skip_taskbar(true);
+                        let _ = w.hide();
+                    } else {
+                        let _ = w.set_skip_taskbar(false);
+                        let _ = w.show();
+                        let _ = w.unminimize();
+                        let _ = w.set_focus();
+                    }
                 }
             }
             "play" => {
@@ -340,10 +472,21 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
-            if let tauri::tray::TrayIconEvent::Click { .. } = event {
+            // Only react to *left* mouse-button clicks. Right-clicks are
+            // delegated to the menu by Tauri itself; without this filter
+            // a right-click would also call `w.show()` and the menu
+            // would never open because we'd consume the event first.
+            if let tauri::tray::TrayIconEvent::Click {
+                button: tauri::tray::MouseButton::Left,
+                button_state: tauri::tray::MouseButtonState::Up,
+                ..
+            } = event
+            {
                 let app = tray.app_handle();
                 if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.set_skip_taskbar(false);
                     let _ = w.show();
+                    let _ = w.unminimize();
                     let _ = w.set_focus();
                 }
             }
@@ -362,6 +505,7 @@ pub fn run() {
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .manage(AllowedRoots::default())
+        .manage(CloseToTray::default())
         .invoke_handler(tauri::generate_handler![
             fetch_page,
             fetch_audio,
@@ -372,7 +516,43 @@ pub fn run() {
             cache_dir_size,
             cache_dir_clear,
             open_folder,
+            fit_window_to_screen,
+            set_close_to_tray,
         ])
+        .on_window_event(|window, event| {
+            // Hide-to-tray instead of quit when the user clicks the
+            // close button. The user can still fully quit from the
+            // tray menu's "Quit" entry. Toggleable via the
+            // `set_close_to_tray` command — when disabled (false) we
+            // let the close run normally and the process exits.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
+                let app = window.app_handle();
+                let close_to_tray = app
+                    .try_state::<CloseToTray>()
+                    .and_then(|s| s.0.lock().ok().map(|v| *v))
+                    .unwrap_or(true);
+                if close_to_tray {
+                    api.prevent_close();
+                    // `set_skip_taskbar(true)` removes the (now empty)
+                    // taskbar slot Windows otherwise leaves behind for
+                    // the hidden window. The tray icon is the only
+                    // affordance while we're hidden.
+                    let _ = window.set_skip_taskbar(true);
+                    let _ = window.hide();
+                }
+            }
+            // Re-cut the rounded region whenever the window resizes so
+            // the OS clip always matches the new client area on Win 10.
+            #[cfg(windows)]
+            if let WindowEvent::Resized(_) = event {
+                if window.label() == "main" {
+                    apply_rounded_region(window);
+                }
+            }
+        })
         .setup(|app| {
             let handle = app.handle().clone();
             if let Err(e) = build_tray(&handle) {
@@ -398,6 +578,12 @@ pub fn run() {
             #[cfg(windows)]
             if let Some(w) = app.get_webview_window("main") {
                 apply_win11_round(&w);
+                // Win 10 fallback: physically clip the OS window into a
+                // rounded-rect region so the rectangular fill behind the
+                // CSS squircle disappears. No-op on Win 11 (where the
+                // DWM corner preference already gives the same result
+                // and the region would just be redundant).
+                apply_rounded_region(&w.as_ref().window());
             }
             Ok(())
         })

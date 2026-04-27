@@ -158,6 +158,34 @@ const RAW: Array<[string, Category, string[]]> = [
   ["https://mynoise.net/NoiseMachines/custom.php?c=0&l=3535353535353535353500&m=INTERGALACTIC0~FOREST1~JAPANGARDEN2~SPRINGWALK2~JAPANGARDEN3~MEADOW5~FOREST5~PALMGARDEN26~INTERGALACTIC6~SUBURB8&d=0&title=The%20Shire%20", "custom", ["shire", "tolkien"]],
   ["https://mynoise.net/Community/user.php?submission=d778eed607adea60e53b0ddb1628046805", "custom", ["community"]],
   ["https://mynoise.net/Community/user.php?submission=d778eed607adea60e53b0ddb1628877299", "custom", ["community"]],
+  // Additional bundled entries — well-known mynoise generators that
+  // were missing from the original txt list. Adding them here so the
+  // user doesn't have to paste URLs manually for the canonical set.
+  ["https://mynoise.net/NoiseMachines/whiteNoiseGenerator.php", "experimental", ["white", "noise"]],
+  ["https://mynoise.net/NoiseMachines/pinkNoiseGenerator.php", "experimental", ["pink", "noise"]],
+  ["https://mynoise.net/NoiseMachines/brownNoiseGenerator.php", "experimental", ["brown", "noise"]],
+  ["https://mynoise.net/NoiseMachines/relaxingRainNoiseGenerator.php", "weather", ["rain", "relaxing"]],
+  ["https://mynoise.net/NoiseMachines/isochronicTonesGenerator.php", "experimental", ["isochronic", "tones"]],
+  ["https://mynoise.net/NoiseMachines/binauralBrainwaveGenerator.php", "experimental", ["binaural", "brainwave"]],
+  ["https://mynoise.net/NoiseMachines/rainOnATentGenerator.php", "weather", ["rain", "tent"]],
+  ["https://mynoise.net/NoiseMachines/coffeeShopNoiseGenerator.php", "city", ["coffee", "cafe"]],
+  ["https://mynoise.net/NoiseMachines/restaurantNoiseGenerator.php", "city", ["restaurant", "cafe"]],
+  ["https://mynoise.net/NoiseMachines/tropicalRainNoiseGenerator.php", "weather", ["tropical", "rain"]],
+  ["https://mynoise.net/NoiseMachines/birdSongGenerator.php", "nature", ["birds", "song"]],
+  ["https://mynoise.net/NoiseMachines/cricketsNoiseGenerator.php", "nature", ["crickets", "night"]],
+  ["https://mynoise.net/NoiseMachines/temperateForestSoundscapeGenerator.php", "nature", ["forest", "temperate"]],
+  ["https://mynoise.net/NoiseMachines/japaneseGardenSoundscape.php", "nature", ["japan", "garden"]],
+  ["https://mynoise.net/NoiseMachines/snowstormNoiseGenerator.php", "weather", ["snow", "storm"]],
+  ["https://mynoise.net/NoiseMachines/tinitusReliefGenerator.php", "experimental", ["tinnitus", "relief"]],
+  ["https://mynoise.net/NoiseMachines/spaTreatmentNoiseGenerator.php", "ambience", ["spa", "treatment"]],
+  ["https://mynoise.net/NoiseMachines/streamingRiverGenerator.php", "water", ["river", "stream"]],
+  ["https://mynoise.net/NoiseMachines/swissAlpsSoundscapeGenerator.php", "nature", ["alps", "mountain"]],
+  ["https://mynoise.net/NoiseMachines/yogaSoundscapeGenerator.php", "ambience", ["yoga"]],
+  ["https://mynoise.net/NoiseMachines/templeBellSoundscapeGenerator.php", "ethnic", ["temple", "bells"]],
+  ["https://mynoise.net/NoiseMachines/celticGardenSoundscape.php", "nature", ["celtic", "garden"]],
+  ["https://mynoise.net/NoiseMachines/africanSavannaSoundscape.php", "nature", ["africa", "savanna"]],
+  ["https://mynoise.net/NoiseMachines/airportSoundscapeGenerator.php", "city", ["airport", "travel"]],
+  ["https://mynoise.net/NoiseMachines/officeNoiseGenerator.php", "city", ["office", "work"]],
 ];
 
 function inferName(url: string): string {
@@ -184,6 +212,38 @@ export const CATALOG: CatalogEntry[] = RAW.map(([url, category, keywords]) => ({
   keywords,
   name: inferName(url),
 }));
+
+/** Build a Library-style entry from a freshly-parsed generator. Used when
+ *  the user opens an URL that isn't bundled in `CATALOG` — we record a
+ *  user-generator entry so the next launch shows it in the grid. The
+ *  category falls back to "custom" when nothing in the URL slug looks
+ *  like a known nature/water/music keyword.
+ */
+export function categoriseFromMeta(meta: {
+  url: string;
+  shortcode: string;
+  title: string;
+}): { category: Category; keywords: string[] } {
+  const slug = (meta.url.split("/").pop() ?? "").toLowerCase();
+  const text = `${slug} ${meta.title.toLowerCase()} ${meta.shortcode.toLowerCase()}`;
+  const matchers: Array<[Category, RegExp]> = [
+    ["weather", /\b(rain|storm|thunder|wind|hurricane|snow|stormy)\b/],
+    ["water", /\b(ocean|wave|river|stream|water|spring|sea|brook|tanker)\b/],
+    ["fire", /\b(fire|flame|crackl)\b/],
+    ["nature", /\b(forest|tree|jungle|bird|cricket|leaf|glacier|cave|wood|nature|primeval)\b/],
+    ["space", /\b(space|orbit|nebula|spaceship|nasa)\b/],
+    ["city", /\b(city|train|cafe|station|car|industrial|urban|airport)\b/],
+    ["music", /\b(music|piano|guitar|marimba|flute|psy|electronic|pad|tone|chord|melody)\b/],
+    ["voice", /\b(voice|whisper|chant|chor|monk|throat)\b/],
+    ["drone", /\b(drone|hum|hums)\b/],
+    ["ethnic", /\b(tibet|tribal|asian|middle|gamelan|sitar|drum)\b/],
+    ["experimental", /\b(binaural|noise|impulse|sweep|pulse|brain|tinnitus|psychedelic)\b/],
+  ];
+  for (const [cat, rx] of matchers) {
+    if (rx.test(text)) return { category: cat, keywords: [meta.shortcode.toLowerCase()] };
+  }
+  return { category: "custom", keywords: [meta.shortcode.toLowerCase()] };
+}
 
 export const CATEGORY_LABELS: Record<Category, { en: string; ru: string; icon: string }> = {
   weather: { en: "Weather", ru: "Погода", icon: "☁" },

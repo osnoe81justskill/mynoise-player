@@ -73,6 +73,13 @@
   $: {
     if ($settings.language !== "auto") setLang($settings.language);
   }
+  // Mirror the close-to-tray preference into Rust so the
+  // CloseRequested handler can decide whether to hide or exit.
+  $: if (isTauri()) {
+    invoke("set_close_to_tray", { enabled: $settings.closeToTray }).catch((e) =>
+      console.warn("set_close_to_tray failed", e),
+    );
+  }
 
   /** The stage is Player whenever the user has picked a generator —
    *  Library becomes an overlay (no more "navigation kills the music"). */
@@ -149,13 +156,17 @@
 
 <style>
   .main {
-    display: flex;
+    display: block;
     width: 100%;
     height: calc(100% - var(--titlebar-h));
     position: relative;
   }
+  /* Rail is overlay-positioned so the stage spans the full window
+     width and the centred player rack ends up dead-centre relative to
+     the window, not pushed right by the rail's column. */
   .rail {
-    position: relative;
+    position: absolute;
+    inset: 0 auto 0 0;
     width: var(--rail-w);
     padding: 10px 4px;
     display: flex;
@@ -163,6 +174,10 @@
     align-items: center;
     gap: 6px;
     z-index: 2;
+    pointer-events: none;
+  }
+  .rail :global(*) {
+    pointer-events: auto;
   }
   /* Rail button — bare icon that auto-inverts via glass-adapt-ghost so
      it stays readable on any backdrop. No background fill, no hover
@@ -204,7 +219,8 @@
   }
 
   .stage {
-    flex: 1;
+    width: 100%;
+    height: 100%;
     position: relative;
     overflow: hidden;
   }

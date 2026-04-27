@@ -1,6 +1,6 @@
 [package]
 name = "mynoise-player"
-version = "0.2.3"
+version = "0.2.6"
 description = "Beautiful desktop player for mynoise.net soundscapes"
 authors = ["osnoe81justskill"]
 edition = "2021"
@@ -35,6 +35,8 @@ open = "5"
 windows = { version = "0.58", features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 
 [profile.release]
