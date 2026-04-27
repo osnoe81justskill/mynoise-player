@@ -370,10 +370,10 @@ fn apply_win11_round(w: &tauri::WebviewWindow) {
 /// We re-apply the region on every resize so it always matches the
 /// current client area.
 #[cfg(windows)]
-fn apply_rounded_region(w: &tauri::WebviewWindow) {
+fn apply_rounded_region(w: &tauri::Window) {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject};
-    use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, SetWindowRgn};
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
+    use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 
     let Ok(handle) = w.hwnd() else { return };
     let hwnd = HWND(handle.0 as _);
@@ -409,7 +409,7 @@ fn apply_rounded_region(w: &tauri::WebviewWindow) {
 }
 
 #[cfg(not(windows))]
-fn apply_rounded_region(_w: &tauri::WebviewWindow) {}
+fn apply_rounded_region(_w: &tauri::Window) {}
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show / Hide", true, None::<&str>)?;
@@ -569,7 +569,7 @@ pub fn run() {
                 // CSS squircle disappears. No-op on Win 11 (where the
                 // DWM corner preference already gives the same result
                 // and the region would just be redundant).
-                apply_rounded_region(&w);
+                apply_rounded_region(&w.as_ref().window());
             }
             Ok(())
         })
